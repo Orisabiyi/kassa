@@ -1,0 +1,53 @@
+{
+  "name": "kassa",
+  "version": "0.0.0",
+  "private": true,
+  "description": "One TypeScript API for Nigerian and global payment gateways: let customers pick a gateway and pay on its hosted checkout, with safe retries and verified webhooks.",
+  "license": "MIT",
+  "author": "Orisabiyi David",
+  "keywords": [
+    "payments",
+    "paystack",
+    "stripe",
+    "nigeria",
+    "checkout",
+    "idempotency",
+    "webhooks",
+    "payment-orchestration"
+  ],
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
