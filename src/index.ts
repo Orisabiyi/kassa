@@ -1,3 +1,4 @@
+export { Kassa, type KassaOptions } from "./kassa";
 export { PaystackGateway, type PaystackOptions } from "./gateways/paystack";
 export { StripeGateway, type StripeOptions } from "./gateways/stripe";
 export { MemoryIdempotencyStore, type IdempotencyStore, type StoredPayment } from "./idempotency";

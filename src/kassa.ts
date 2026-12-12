@@ -1,0 +1,176 @@
+import { createHash, randomUUID } from "node:crypto";
+import { ValidationError } from "./errors";
+import { type IdempotencyStore, MemoryIdempotencyStore } from "./idempotency";
+import type {
+  CreatePaymentInput,
+  CreatePaymentResult,
+  Gateway,
+  GatewayInfo,
+  Headers,
+  VerifyResult,
+  WebhookEvent,
+} from "./types";
+
+export interface KassaOptions {
+  /** The gateways your platform offers, in the order `listGateways()` returns them. */
+  gateways: Gateway[];
+  /** Defaults to an in-memory store. Use a shared store (Redis, a database) in production. */
+  idempotencyStore?: IdempotencyStore;
+  /** Generates Kassa's reference for each payment. Must only use letters, digits and `-`. */
+  generateReference?: () => string;
+}
+
+export class Kassa {
+  private readonly gateways = new Map<string, Gateway>();
+  private readonly inFlight = new Map<string, Promise<CreatePaymentResult>>();
+  private readonly store: IdempotencyStore;
+  private readonly generateReference: () => string;
+
+  constructor(options: KassaOptions) {
+    if (options.gateways.length === 0) throw new ValidationError("Provide at least one gateway.");
+    this.store = options.idempotencyStore ?? new MemoryIdempotencyStore();
+    this.generateReference =
+      options.generateReference ?? (() => `ks-${randomUUID().replaceAll("-", "").slice(0, 20)}`);
+
+    for (const gateway of options.gateways) {
+      if (this.gateways.has(gateway.id)) {
+        throw new ValidationError(`Gateway "${gateway.id}" is registered twice.`);
+      }
+      this.gateways.set(gateway.id, gateway);
+    }
+  }
+
+  /**
+   * The gateways you registered, in registration order, for showing customers how they can pay.
+   * Pass `currency` to list only the gateways that can charge it.
+   */
+  listGateways(options: { currency?: string } = {}): GatewayInfo[] {
+    const currency = options.currency?.toUpperCase();
+    return [...this.gateways.values()]
+      .filter((gateway) => !currency || gateway.supportedCurrencies.includes(currency))
+      .map((gateway) => ({
+        id: gateway.id,
+        displayName: gateway.displayName,
+        supportedCurrencies: [...gateway.supportedCurrencies],
+      }));
+  }
+
+  /**
+   * Create a checkout on the gateway the customer chose. Send the customer to
+   * `result.checkout.url` to pay.
+   *
+   * Safe to retry: the same idempotency key always returns the same checkout, and concurrent
+   * calls with the same key share one request to the gateway.
+   */
+  async createPayment(input: CreatePaymentInput): Promise<CreatePaymentResult> {
+    const normalized = validate(input);
+    const gateway = this.gateway(normalized.gateway);
+    if (!gateway.supportedCurrencies.includes(normalized.money.currency)) {
+      throw new ValidationError(`Gateway "${gateway.id}" does not support ${normalized.money.currency}.`);
+    }
+    const fingerprint = fingerprintOf(normalized);
+
+    const stored = await this.store.get(normalized.idempotencyKey);
+    if (stored) {
+      assertSameRequest(stored.fingerprint, fingerprint, normalized.idempotencyKey);
+      return stored.result;
+    }
+
+    // Concurrent calls with the same key share one request instead of racing.
+    const pending = this.inFlight.get(normalized.idempotencyKey);
+    if (pending) return pending;
+
+    const request = this.initialize(gateway, normalized)
+      .then(async (result) => {
+        await this.store.set(normalized.idempotencyKey, { fingerprint, result });
+        return result;
+      })
+      .finally(() => this.inFlight.delete(normalized.idempotencyKey));
+    this.inFlight.set(normalized.idempotencyKey, request);
+    return request;
+  }
+
+  /** Check a payment's status with the gateway that created it. */
+  async verifyPayment(gatewayId: string, reference: string): Promise<VerifyResult> {
+    if (!reference) throw new ValidationError("reference is required.");
+    return this.gateway(gatewayId).verify(reference);
+  }
+
+  /**
+   * Verify and normalise a webhook. Pass the raw request body exactly as received:
+   * a parsed and re-serialised body will fail signature verification.
+   */
+  async handleWebhook(
+    gatewayId: string,
+    rawBody: string | Uint8Array,
+    headers: Headers,
+  ): Promise<WebhookEvent> {
+    const body = typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody);
+    return this.gateway(gatewayId).parseWebhook(body, headers);
+  }
+
+  private async initialize(gateway: Gateway, input: CreatePaymentInput): Promise<CreatePaymentResult> {
+    const response = await gateway.initialize({
+      reference: this.generateReference(),
+      idempotencyKey: input.idempotencyKey,
+      money: input.money,
+      customer: input.customer,
+      callbackUrl: input.callbackUrl,
+      description: input.description,
+      metadata: input.metadata,
+    });
+    return { gateway: gateway.id, reference: response.reference, checkout: response.checkout };
+  }
+
+  private gateway(id: string): Gateway {
+    const gateway = this.gateways.get(id);
+    if (!gateway) throw new ValidationError(`Unknown gateway "${id}".`);
+    return gateway;
+  }
+}
+
+function validate(input: CreatePaymentInput): CreatePaymentInput {
+  if (!input.idempotencyKey?.trim()) throw new ValidationError("idempotencyKey is required.");
+  if (!input.gateway) {
+    throw new ValidationError("gateway is required: pass the ID of the gateway the customer chose.");
+  }
+  const { amount, currency } = input.money ?? {};
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new ValidationError(
+      "money.amount must be a positive whole number in minor units (e.g. kobo or cents), not a decimal.",
+    );
+  }
+  if (typeof currency !== "string" || !/^[A-Za-z]{3}$/.test(currency)) {
+    throw new ValidationError("money.currency must be a 3-letter ISO code, e.g. NGN.");
+  }
+  if (!input.customer?.email?.includes("@")) {
+    throw new ValidationError("customer.email must be a valid email address.");
+  }
+  return { ...input, money: { amount, currency: currency.toUpperCase() } };
+}
+
+function fingerprintOf(input: CreatePaymentInput): string {
+  const { gateway, money, customer, callbackUrl, description, metadata } = input;
+  const sortedMetadata = Object.entries(metadata ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        gateway,
+        money.amount,
+        money.currency,
+        customer.email,
+        callbackUrl ?? null,
+        description ?? null,
+        sortedMetadata,
+      ]),
+    )
+    .digest("hex");
+}
+
+function assertSameRequest(storedFingerprint: string, fingerprint: string, key: string): void {
+  if (storedFingerprint !== fingerprint) {
+    throw new ValidationError(
+      `Idempotency key "${key}" was already used for a different payment. Use a new key.`,
+    );
+  }
+}
