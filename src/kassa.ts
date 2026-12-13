@@ -7,6 +7,8 @@ import type {
   GatewayInfo,
   Headers,
   Money,
+  PaymentMethod,
+  PaymentMethodOption,
   VerifyResult,
   WebhookEvent,
 } from "./types";
@@ -42,17 +44,35 @@ export class Kassa {
 
   /**
    * The gateways you registered, in registration order, for showing customers how they can pay.
-   * Pass `currency` to list only the gateways that can charge it.
+   * Pass `currency` and/or `paymentMethod` to list only the gateways that can take them.
    */
-  listGateways(options: { currency?: string } = {}): GatewayInfo[] {
+  listGateways(options: { currency?: string; paymentMethod?: PaymentMethod } = {}): GatewayInfo[] {
     const currency = options.currency?.toUpperCase();
+    const { paymentMethod } = options;
     return [...this.gateways.values()]
       .filter((gateway) => !currency || gateway.supportedCurrencies.includes(currency))
+      .filter((gateway) => !paymentMethod || gateway.paymentMethods.includes(paymentMethod))
       .map((gateway) => ({
         id: gateway.id,
         displayName: gateway.displayName,
         supportedCurrencies: [...gateway.supportedCurrencies],
+        paymentMethods: [...gateway.paymentMethods],
       }));
+  }
+
+  /**
+   * Every way to pay across your gateways, each with the gateways that offer it, so customers
+   * can choose how to pay ("Card", "Bank transfer") rather than which company processes it.
+   * Pass `currency` to include only gateways that can charge it.
+   */
+  listPaymentMethods(options: { currency?: string } = {}): PaymentMethodOption[] {
+    const byMethod = new Map<PaymentMethod, string[]>();
+    for (const gateway of this.listGateways(options)) {
+      for (const method of gateway.paymentMethods) {
+        byMethod.set(method, [...(byMethod.get(method) ?? []), gateway.id]);
+      }
+    }
+    return [...byMethod].map(([method, gateways]) => ({ method, gateways }));
   }
 
   /**

@@ -10,6 +10,19 @@ export interface Money {
   currency: Currency;
 }
 
+/**
+ * A way for the customer to pay. Common methods are listed for autocomplete; an adapter can
+ * offer others, e.g. Stripe's "sepa_debit" or "ideal".
+ */
+export type PaymentMethod =
+  | "card"
+  | "bank_transfer"
+  | "bank_account"
+  | "ussd"
+  | "mobile_money"
+  | "qr"
+  | (string & {});
+
 export interface Customer {
   email: string;
   name?: string;
@@ -31,6 +44,14 @@ export interface GatewayInfo {
   /** Name to show customers, e.g. "Paystack". */
   displayName: string;
   supportedCurrencies: string[];
+  paymentMethods: PaymentMethod[];
+}
+
+/** One way to pay, with the gateways that offer it, for a "how would you like to pay?" list. */
+export interface PaymentMethodOption {
+  method: PaymentMethod;
+  /** IDs of the gateways that offer this method, in registration order. */
+  gateways: string[];
 }
 
 export interface CreatePaymentInput {
@@ -113,6 +134,8 @@ export interface Gateway {
   readonly displayName: string;
   /** Upper-case ISO currency codes this gateway can charge. */
   readonly supportedCurrencies: readonly string[];
+  /** Ways to pay on this gateway's checkout. */
+  readonly paymentMethods: readonly PaymentMethod[];
   initialize(request: InitializeRequest): Promise<InitializeResponse>;
   verify(reference: string): Promise<VerifyResult>;
   /** Verify the signature on a webhook and normalise it. Rejects with `WebhookSignatureError`. */

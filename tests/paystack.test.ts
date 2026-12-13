@@ -22,6 +22,7 @@ describe("PaystackGateway", () => {
   it("describes itself for a payment picker", () => {
     const gateway = new PaystackGateway({ secretKey: SECRET });
     expect([gateway.id, gateway.displayName]).toEqual(["paystack", "Paystack"]);
+    expect(gateway.paymentMethods).toContain("bank_transfer");
     expect(new PaystackGateway({ secretKey: SECRET, displayName: "Pay with card or bank" }).displayName).toBe(
       "Pay with card or bank",
     );

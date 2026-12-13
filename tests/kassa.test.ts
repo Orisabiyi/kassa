@@ -17,16 +17,44 @@ const payment = (overrides: Partial<CreatePaymentInput> = {}): CreatePaymentInpu
 });
 
 beforeEach(() => {
-  paystack = new FakeGateway("paystack", ["NGN", "USD"], "Paystack");
-  stripe = new FakeGateway("stripe", ["USD", "EUR"], "Stripe");
+  paystack = new FakeGateway("paystack", ["NGN", "USD"], "Paystack", ["card", "bank_transfer", "ussd"]);
+  stripe = new FakeGateway("stripe", ["USD", "EUR"], "Stripe", ["card", "sepa_debit"]);
   kassa = new Kassa({ gateways: [paystack, stripe], generateReference: () => "ks-test" });
 });
 
 describe("listGateways", () => {
   it("lists every registered gateway in order", () => {
     expect(kassa.listGateways()).toEqual([
-      { id: "paystack", displayName: "Paystack", supportedCurrencies: ["NGN", "USD"] },
-      { id: "stripe", displayName: "Stripe", supportedCurrencies: ["USD", "EUR"] },
+      {
+        id: "paystack",
+        displayName: "Paystack",
+        supportedCurrencies: ["NGN", "USD"],
+        paymentMethods: ["card", "bank_transfer", "ussd"],
+      },
+      { id: "stripe", displayName: "Stripe", supportedCurrencies: ["USD", "EUR"], paymentMethods: ["card", "sepa_debit"] },
+    ]);
+  });
+
+  it("lists only the gateways that offer a payment method", () => {
+    expect(kassa.listGateways({ paymentMethod: "ussd" }).map((g) => g.id)).toEqual(["paystack"]);
+    expect(kassa.listGateways({ paymentMethod: "card", currency: "EUR" }).map((g) => g.id)).toEqual(["stripe"]);
+  });
+});
+
+describe("listPaymentMethods", () => {
+  it("groups the gateways by the ways to pay they offer", () => {
+    expect(kassa.listPaymentMethods()).toEqual([
+      { method: "card", gateways: ["paystack", "stripe"] },
+      { method: "bank_transfer", gateways: ["paystack"] },
+      { method: "ussd", gateways: ["paystack"] },
+      { method: "sepa_debit", gateways: ["stripe"] },
+    ]);
+  });
+
+  it("only includes gateways that can charge the currency", () => {
+    expect(kassa.listPaymentMethods({ currency: "EUR" })).toEqual([
+      { method: "card", gateways: ["stripe"] },
+      { method: "sepa_debit", gateways: ["stripe"] },
     ]);
   });
 

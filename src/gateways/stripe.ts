@@ -6,6 +6,7 @@ import type {
   Headers,
   InitializeRequest,
   InitializeResponse,
+  PaymentMethod,
   PaymentStatus,
   VerifyResult,
   WebhookEvent,
@@ -18,6 +19,11 @@ export interface StripeOptions {
   webhookSecret: string;
   /** Name to show customers. Default "Stripe". */
   displayName?: string;
+  /**
+   * Ways to pay on your Stripe checkout, as Stripe payment method types ("card", "link",
+   * "sepa_debit", "ideal", …). Default ["card"]; list the others you've enabled in Stripe.
+   */
+  paymentMethods?: PaymentMethod[];
   /** Override the currencies this account can charge. */
   supportedCurrencies?: string[];
   /** Reject webhooks signed more than this long ago, to stop replays. Default 300s. */
@@ -48,6 +54,7 @@ export class StripeGateway implements Gateway {
   readonly id = "stripe";
   readonly displayName: string;
   readonly supportedCurrencies: readonly string[];
+  readonly paymentMethods: readonly PaymentMethod[];
   private readonly baseUrl: string;
   private readonly http: { fetch: typeof fetch; timeoutMs: number };
   private readonly now: () => number;
@@ -57,6 +64,7 @@ export class StripeGateway implements Gateway {
     if (!options.webhookSecret) throw new Error("StripeGateway: webhookSecret is required.");
     this.displayName = options.displayName ?? "Stripe";
     this.supportedCurrencies = options.supportedCurrencies ?? ["USD", "EUR", "GBP", "CAD", "AUD"];
+    this.paymentMethods = options.paymentMethods ?? ["card"];
     this.baseUrl = options.baseUrl ?? "https://api.stripe.com";
     this.http = { fetch: options.fetch ?? fetch, timeoutMs: options.timeoutMs ?? 10_000 };
     this.now = options.now ?? Date.now;

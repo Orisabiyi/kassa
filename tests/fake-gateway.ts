@@ -20,6 +20,7 @@ export class FakeGateway implements Gateway {
     readonly id: string,
     readonly supportedCurrencies: readonly string[] = ["NGN", "USD"],
     readonly displayName = id,
+    readonly paymentMethods: readonly string[] = ["card"],
   ) {}
 
   async initialize(request: InitializeRequest): Promise<InitializeResponse> {

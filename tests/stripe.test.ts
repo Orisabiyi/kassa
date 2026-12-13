@@ -28,6 +28,7 @@ describe("StripeGateway", () => {
   it("describes itself for a payment picker", () => {
     const gateway = gatewayWith();
     expect([gateway.id, gateway.displayName]).toEqual(["stripe", "Stripe"]);
+    expect(gateway.paymentMethods).toEqual(["card"]);
   });
 });
 
