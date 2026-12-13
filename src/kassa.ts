@@ -1,4 +1,3 @@
-import { createHash, randomUUID } from "node:crypto";
 import { ValidationError } from "./errors";
 import { type IdempotencyStore, MemoryIdempotencyStore } from "./idempotency";
 import type {
@@ -30,7 +29,7 @@ export class Kassa {
     if (options.gateways.length === 0) throw new ValidationError("Provide at least one gateway.");
     this.store = options.idempotencyStore ?? new MemoryIdempotencyStore();
     this.generateReference =
-      options.generateReference ?? (() => `ks-${randomUUID().replaceAll("-", "").slice(0, 20)}`);
+      options.generateReference ?? (() => `ks-${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`);
 
     for (const gateway of options.gateways) {
       if (this.gateways.has(gateway.id)) {
@@ -68,7 +67,7 @@ export class Kassa {
     if (!gateway.supportedCurrencies.includes(normalized.money.currency)) {
       throw new ValidationError(`Gateway "${gateway.id}" does not support ${normalized.money.currency}.`);
     }
-    const fingerprint = fingerprintOf(normalized);
+    const fingerprint = await fingerprintOf(normalized);
 
     const stored = await this.store.get(normalized.idempotencyKey);
     if (stored) {
@@ -149,22 +148,22 @@ function validate(input: CreatePaymentInput): CreatePaymentInput {
   return { ...input, money: { amount, currency: currency.toUpperCase() } };
 }
 
-function fingerprintOf(input: CreatePaymentInput): string {
+async function fingerprintOf(input: CreatePaymentInput): Promise<string> {
   const { gateway, money, customer, callbackUrl, description, metadata } = input;
   const sortedMetadata = Object.entries(metadata ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return createHash("sha256")
-    .update(
-      JSON.stringify([
-        gateway,
-        money.amount,
-        money.currency,
-        customer.email,
-        callbackUrl ?? null,
-        description ?? null,
-        sortedMetadata,
-      ]),
-    )
-    .digest("hex");
+  const data = new TextEncoder().encode(
+    JSON.stringify([
+      gateway,
+      money.amount,
+      money.currency,
+      customer.email,
+      callbackUrl ?? null,
+      description ?? null,
+      sortedMetadata,
+    ]),
+  );
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function assertSameRequest(storedFingerprint: string, fingerprint: string, key: string): void {
