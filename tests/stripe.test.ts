@@ -62,6 +62,14 @@ describe("StripeGateway.initialize", () => {
     });
   });
 
+  it("limits the checkout to the chosen payment method", async () => {
+    const fetch = mockFetch(200, session);
+    await gatewayWith(fetch).initialize({ ...request, paymentMethod: "card" });
+    await gatewayWith(fetch).initialize(request);
+    const types = fetch.mock.calls.map(([, init]) => new URLSearchParams(String(init?.body)).get("payment_method_types[0]"));
+    expect(types).toEqual(["card", null]);
+  });
+
   it("requires a callbackUrl to send the customer back to", async () => {
     const fetch = mockFetch(200, session);
     await expect(gatewayWith(fetch).initialize({ ...request, callbackUrl: undefined })).rejects.toBeInstanceOf(

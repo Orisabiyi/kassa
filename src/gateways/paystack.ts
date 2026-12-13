@@ -68,6 +68,7 @@ export class PaystackGateway implements Gateway {
           reference: request.reference,
           callback_url: request.callbackUrl,
           metadata: { ...request.metadata, idempotency_key: request.idempotencyKey },
+          channels: request.paymentMethod ? [toChannel(request.paymentMethod)] : undefined,
         }),
       },
       this.http,
@@ -133,6 +134,11 @@ export class PaystackGateway implements Gateway {
       "Content-Type": "application/json",
     };
   }
+}
+
+/** Kassa's method names are Paystack's channel names, except "bank_account" (Paystack's "bank"). */
+function toChannel(method: PaymentMethod): string {
+  return method === "bank_account" ? "bank" : method;
 }
 
 function mapStatus(status: string): PaymentStatus {

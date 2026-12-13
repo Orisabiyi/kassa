@@ -88,6 +88,11 @@ describe("createPayment", () => {
     });
   });
 
+  it("opens the checkout on the payment method the customer chose", async () => {
+    await kassa.createPayment(payment({ paymentMethod: "ussd" }));
+    expect(paystack.calls[0]?.paymentMethod).toBe("ussd");
+  });
+
   it("does not try another gateway when the chosen one fails", async () => {
     paystack.mode = "down";
     await expect(kassa.createPayment(payment())).rejects.toMatchObject({ retryable: true, status: 503 });
@@ -156,6 +161,7 @@ describe("idempotency", () => {
     ["metadata", { metadata: { orderId: "2" } }],
     ["callbackUrl", { callbackUrl: "https://elsewhere.test" }],
     ["description", { description: "Something else" }],
+    ["payment method", { paymentMethod: "ussd" }],
   ])("rejects a key reused with a different %s", async (_, change) => {
     const input = payment({ metadata: { orderId: "1" }, callbackUrl: "https://shop.test", description: "Order #1" });
     await kassa.createPayment(input);
@@ -187,6 +193,7 @@ describe("validation", () => {
     ["a missing gateway", { gateway: "" }],
     ["an unknown gateway", { gateway: "nope" }],
     ["a gateway that can't charge the currency", { gateway: "stripe" }],
+    ["a payment method the gateway doesn't offer", { paymentMethod: "sepa_debit" }],
   ])("rejects %s without calling a gateway", async (_, overrides) => {
     await expect(kassa.createPayment(payment(overrides))).rejects.toBeInstanceOf(ValidationError);
     expect(paystack.calls).toHaveLength(0);

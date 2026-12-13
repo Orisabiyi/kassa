@@ -52,6 +52,16 @@ describe("PaystackGateway.initialize", () => {
     });
   });
 
+  it("limits the checkout to the chosen payment method's channel", async () => {
+    const fetch = mockFetch(200, { data: { authorization_url: "https://checkout.paystack.com/x1" } });
+    const gateway = new PaystackGateway({ secretKey: SECRET, fetch });
+    await gateway.initialize({ ...request, paymentMethod: "bank_transfer" });
+    await gateway.initialize({ ...request, paymentMethod: "bank_account" });
+    await gateway.initialize(request);
+    const channels = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).channels);
+    expect(channels).toEqual([["bank_transfer"], ["bank"], undefined]);
+  });
+
   it("marks a 503 as retryable, so the caller can try again", async () => {
     const gateway = new PaystackGateway({ secretKey: SECRET, fetch: mockFetch(503, { message: "down" }) });
     await expect(gateway.initialize(request)).rejects.toMatchObject({ retryable: true, status: 503 });

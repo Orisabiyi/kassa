@@ -62,6 +62,11 @@ export interface CreatePaymentInput {
   idempotencyKey: string;
   /** ID of the gateway the customer chose, e.g. from `listGateways()`. */
   gateway: string;
+  /**
+   * Open the checkout on just this way to pay, e.g. the method the customer picked from
+   * `listPaymentMethods()`. It must be one the gateway offers. Leave it out to offer them all.
+   */
+  paymentMethod?: PaymentMethod;
   money: Money;
   customer: Customer;
   /** Where the gateway sends the customer after paying. Required by Stripe. */
@@ -112,6 +117,8 @@ export interface InitializeRequest {
   callbackUrl?: string;
   description?: string;
   metadata?: Record<string, string>;
+  /** Limit the checkout to this method. Always one of the adapter's `paymentMethods`. */
+  paymentMethod?: PaymentMethod;
 }
 
 export interface InitializeResponse {

@@ -88,6 +88,11 @@ export class Kassa {
     if (!gateway.supportedCurrencies.includes(normalized.money.currency)) {
       throw new ValidationError(`Gateway "${gateway.id}" does not support ${normalized.money.currency}.`);
     }
+    if (normalized.paymentMethod !== undefined && !gateway.paymentMethods.includes(normalized.paymentMethod)) {
+      throw new ValidationError(
+        `Gateway "${gateway.id}" does not offer the payment method "${normalized.paymentMethod}".`,
+      );
+    }
     const fingerprint = await fingerprintOf(normalized);
 
     const stored = await this.store.get(normalized.idempotencyKey);
@@ -152,6 +157,7 @@ export class Kassa {
       callbackUrl: input.callbackUrl,
       description: input.description,
       metadata: input.metadata,
+      paymentMethod: input.paymentMethod,
     });
     return { gateway: gateway.id, reference: response.reference, checkout: response.checkout };
   }
@@ -184,7 +190,7 @@ function validate(input: CreatePaymentInput): CreatePaymentInput {
 }
 
 async function fingerprintOf(input: CreatePaymentInput): Promise<string> {
-  const { gateway, money, customer, callbackUrl, description, metadata } = input;
+  const { gateway, money, customer, callbackUrl, description, metadata, paymentMethod } = input;
   const sortedMetadata = Object.entries(metadata ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const data = new TextEncoder().encode(
     JSON.stringify([
@@ -195,6 +201,7 @@ async function fingerprintOf(input: CreatePaymentInput): Promise<string> {
       callbackUrl ?? null,
       description ?? null,
       sortedMetadata,
+      paymentMethod ?? null,
     ]),
   );
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));

@@ -83,6 +83,7 @@ export class StripeGateway implements Gateway {
       "line_items[0][price_data][unit_amount]": String(request.money.amount),
       "line_items[0][price_data][product_data][name]": request.description ?? "Payment",
     });
+    if (request.paymentMethod) form.set("payment_method_types[0]", request.paymentMethod);
     for (const [key, value] of Object.entries(request.metadata ?? {})) {
       form.set(`metadata[${key}]`, value);
     }
