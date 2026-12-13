@@ -118,6 +118,7 @@ describe("StripeGateway.verify", () => {
 describe("StripeGateway.parseWebhook", () => {
   const eventBody = (type: string, object: Record<string, unknown> = {}) =>
     JSON.stringify({
+      id: "evt_1",
       type,
       data: { object: { id: "cs_test_123", amount_total: 2500, currency: "usd", ...object } },
     });
@@ -129,6 +130,7 @@ describe("StripeGateway.parseWebhook", () => {
   it("accepts a correctly signed, recent event", async () => {
     const event = await gatewayWith().parseWebhook(body, { "stripe-signature": header(nowSec - 10) });
     expect(event).toMatchObject({
+      id: "evt_1",
       type: "payment.succeeded",
       reference: "cs_test_123",
       money: { amount: 2500, currency: "USD" },

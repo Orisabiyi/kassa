@@ -68,6 +68,11 @@ export interface VerifyResult {
 }
 
 export interface WebhookEvent {
+  /**
+   * Identifies this event. Gateways resend webhooks until they get a 2xx response, so the same
+   * event can arrive more than once: record the IDs you've handled and skip repeats.
+   */
+  id?: string;
   gateway: string;
   type: "payment.succeeded" | "payment.failed" | "unknown";
   reference?: string;

@@ -103,9 +103,14 @@ export class PaystackGateway implements Gateway {
       throw new WebhookSignatureError("paystack: invalid webhook signature", this.id);
     }
 
-    const event = JSON.parse(rawBody) as { event?: string; data?: Partial<PaystackTransaction> };
+    const event = JSON.parse(rawBody) as {
+      event?: string;
+      data?: Partial<PaystackTransaction> & { id?: number | string };
+    };
     const data = event.data ?? {};
     return {
+      // Paystack events have no ID of their own; the event name plus the transaction ID is unique.
+      id: event.event && data.id !== undefined ? `${event.event}:${data.id}` : undefined,
       gateway: this.id,
       type: event.event === "charge.success" ? "payment.succeeded" : "unknown",
       reference: data.reference,

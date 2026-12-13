@@ -150,9 +150,14 @@ export class StripeGateway implements Gateway {
       throw new WebhookSignatureError("stripe: webhook timestamp outside tolerance", this.id);
     }
 
-    const event = JSON.parse(rawBody) as { type?: string; data?: { object?: Partial<CheckoutSession> } };
+    const event = JSON.parse(rawBody) as {
+      id?: string;
+      type?: string;
+      data?: { object?: Partial<CheckoutSession> };
+    };
     const session = event.data?.object ?? {};
     return {
+      id: event.id,
       gateway: this.id,
       type: eventType(event.type, session.payment_status),
       reference: session.id,

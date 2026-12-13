@@ -95,7 +95,7 @@ describe("PaystackGateway.parseWebhook", () => {
   const gateway = new PaystackGateway({ secretKey: SECRET });
   const body = JSON.stringify({
     event: "charge.success",
-    data: { reference: "ks-abc-paystack", amount: 500_000, currency: "NGN", status: "success" },
+    data: { id: 4099, reference: "ks-abc-paystack", amount: 500_000, currency: "NGN", status: "success" },
   });
   const sign = (payload: string, secret = SECRET) =>
     createHmac("sha512", secret).update(payload).digest("hex");
@@ -103,6 +103,7 @@ describe("PaystackGateway.parseWebhook", () => {
   it("accepts a correctly signed event", async () => {
     const event = await gateway.parseWebhook(body, { "x-paystack-signature": sign(body) });
     expect(event).toMatchObject({
+      id: "charge.success:4099",
       type: "payment.succeeded",
       reference: "ks-abc-paystack",
       money: { amount: 500_000, currency: "NGN" },
