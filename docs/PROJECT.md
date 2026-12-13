@@ -1,48 +1,58 @@
 # Kassa: project scope
 
-> One TypeScript API for Nigerian and global payment gateways. List the gateways you support,
-> let customers pick one, and take the payment on that gateway's hosted checkout.
+> One open TypeScript API for payment gateways in every market. Let customers choose how to
+> pay, send them to the gateway's hosted checkout, and confirm the payment safely.
 
 ---
 
 ## 1. Problem
 
-Platforms that sell to customers in Nigeria and abroad need more than one payment gateway:
-Paystack for local cards, bank transfers and USSD; Stripe for international cards. Every
-provider has its own API shape, status codes, webhook format and signature scheme, so the glue
-code gets rewritten in every codebase. That glue is where double charges, missed confirmations
-and unverified webhooks come from.
+Customers pay the way they trust, and that differs by market: bank transfer and USSD through
+Paystack in Nigeria, UPI through Razorpay in India, PIX through Mercado Pago in Brazil, cards
+and SEPA debit through Stripe or Mollie in Europe. A business selling in several markets needs
+several gateways, and each has its own API shape, status codes, webhook format and signature
+scheme. The glue code gets rewritten in every codebase, and that glue is where double charges,
+missed confirmations and unverified webhooks come from.
 
-## 2. Goals
+Existing options don't fit an international developer who wants a library:
 
-1. **One interface:** `listGateways`, `createPayment`, `verifyPayment` and `handleWebhook`
-   behave the same for every gateway.
-2. **Customer choice:** the developer lists the gateways they support; the customer picks one;
-   the payment is created on that gateway.
-3. **Hosted checkout everywhere:** every gateway returns a URL to redirect the customer to, so
-   the frontend needs no gateway-specific code.
-4. **No double charges:** idempotency keys make retries safe; the same key always returns the
-   same checkout.
-5. **Verified webhooks only:** every webhook is signature-checked with a timing-safe compare
-   before it is trusted.
-6. **Typed and tested:** strict TypeScript, no runtime dependencies, and every gateway adapter
-   tested against recorded fixtures.
+- Most open-source wrappers target one region's gateways (often only Nigerian ones).
+- Open-source orchestration platforms are servers you deploy and operate, not libraries.
+- Commercial orchestrators charge fees and hold the integration.
 
-## 3. Non-goals (v1)
+## 2. What sets Kassa apart
 
-- **Card data handling.** Customers pay on the gateway's own hosted page. This keeps users out
-  of PCI DSS scope.
-- **Holding funds.** Money settles directly into the developer's own gateway accounts.
-- **Refunds, payouts, subscriptions and split payments.** Candidates for v2.
+1. **A neutral core with regional adapters.** The core is small and stable; each gateway is an
+   adapter behind one `Gateway` contract, so coverage grows market by market, often from
+   contributors who know their local gateways.
+2. **A conformance suite as the quality bar.** Every adapter must pass the same shared tests
+   (`tests/conformance.ts`), so a community adapter is as trustworthy as a core one.
+3. **Customers choose a payment method, not a brand.** `listPaymentMethods` groups gateways by
+   how customers pay ("card", "bank_transfer", "ussd"), and `createPayment` can open the
+   checkout on the chosen method.
+4. **Runs on every JavaScript runtime.** Only `fetch` and Web Crypto: Node 20+, Bun, Deno,
+   Cloudflare Workers and edge functions. A test keeps Node-only APIs out of `src/`.
+5. **Safe by default.** Fingerprinted idempotency keys, constant-time webhook signature checks,
+   replay protection where the gateway signs timestamps, webhook event IDs for deduplication,
+   and an expected-amount check on verification.
+6. **Free and open.** MIT-licensed, no hosted service, no fees, no telemetry. Money settles
+   directly into the developer's own gateway accounts.
+
+## 3. Non-goals (for now)
+
+- **Card data handling.** Customers pay on the gateway's hosted page, which keeps users out of
+  PCI DSS scope.
+- **Holding funds, or a hosted service.** Kassa is a library.
+- **Subscriptions, payouts and split payments.** Possible later; one-time checkout comes first.
 - **Browser usage.** Server-side only, because secret keys must never reach a browser.
-- **A hosted service.** It is a library.
 
 ## 4. Core concepts
 
 | Concept | Meaning |
 |---|---|
-| **Money** | Integer amount in the currency's minor unit plus an ISO code: `{ amount: 500000, currency: "NGN" }` is ₦5,000, `{ amount: 2500, currency: "USD" }` is $25. No floats, ever. |
-| **Gateway adapter** | A small class that translates Kassa calls to one provider's API. Each adapter has an `id`, a `displayName` and the currencies it supports. |
+| **Money** | Integer amount in the currency's minor unit plus an ISO 4217 code: `{ amount: 2500, currency: "USD" }` is $25.00, `{ amount: 500000, currency: "NGN" }` is ₦5,000. Currencies without a minor unit (JPY) use whole units. No floats, ever. |
+| **Gateway adapter** | A class that translates Kassa calls to one provider's API. It declares an `id`, a `displayName`, its `supportedCurrencies` and its `paymentMethods`. |
+| **Payment method** | A way to pay: `card`, `bank_transfer`, `bank_account`, `ussd`, `mobile_money`, `qr`, or a gateway-specific method such as Stripe's `sepa_debit`. |
 | **Checkout** | The hosted page URL the customer is redirected to in order to pay. |
 | **Reference** | The ID to verify a payment with and match its webhooks: Kassa's own for Paystack, the Checkout Session ID for Stripe. |
 
@@ -53,51 +63,51 @@ and unverified webhooks come from.
 ```ts
 const kassa = new Kassa({
   gateways: [
-    new PaystackGateway({ secretKey: process.env.PAYSTACK_SECRET_KEY! }),
-    new StripeGateway({
-      secretKey: process.env.STRIPE_SECRET_KEY!,
-      webhookSecret: process.env.STRIPE_WEBHOOK_SECRET!,
-    }),
+    new PaystackGateway({ secretKey: env.PAYSTACK_SECRET_KEY }),
+    new StripeGateway({ secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET }),
   ],
   // Optional: defaults to an in-memory store. Use Redis or a database in production.
   idempotencyStore: new MemoryIdempotencyStore(),
 });
 
-kassa.listGateways({ currency: "NGN" });
-// -> [{ id: "paystack", displayName: "Paystack", supportedCurrencies: [...] }]
+kassa.listPaymentMethods({ currency: "NGN" });
+// -> [{ method: "card", gateways: ["paystack"] }, { method: "bank_transfer", gateways: ["paystack"] }, …]
+
+kassa.listGateways({ currency: "USD" });
+// -> [{ id, displayName, supportedCurrencies, paymentMethods }, …]
 
 const result = await kassa.createPayment({
   idempotencyKey: `order_${order.id}`,
-  gateway: "paystack", // what the customer picked
+  gateway: "paystack",            // where the customer chose to pay
+  paymentMethod: "bank_transfer", // optional
   money: { amount: 500000, currency: "NGN" },
   customer: { email: "ada@example.com" },
   callbackUrl: "https://shop.example.com/paid",
 });
-// result.gateway   -> "paystack"
-// result.reference -> store it with the order
-// result.checkout  -> { type: "redirect", url }
+// result.checkout -> { type: "redirect", url }
 
-const status = await kassa.verifyPayment(result.gateway, result.reference);
+await kassa.verifyPayment(result.gateway, result.reference, { expected: order.money });
+// -> { status: "succeeded" | "pending" | "failed", money, … } or AmountMismatchError
 
-const event = await kassa.handleWebhook("paystack", rawBody, headers);
-// -> { type: "payment.succeeded", gateway, reference, money, raw }
+await kassa.handleWebhook("paystack", rawBody, headers);
+// -> { id, type: "payment.succeeded" | "payment.failed" | "unknown", gateway, reference, money, raw }
 ```
 
 ### 5.2 Checkout per gateway
 
-- **Paystack:** `POST /transaction/initialize` returns an `authorization_url`.
-- **Stripe:** `POST /v1/checkout/sessions` (mode `payment`, one line item built from the
-  amount and `description`) returns the session `url`. `callbackUrl` becomes `success_url` and is
-  required.
+- **Paystack:** `POST /transaction/initialize` returns an `authorization_url`. A chosen payment
+  method becomes `channels`.
+- **Stripe:** `POST /v1/checkout/sessions` (mode `payment`, one line item built from the amount
+  and `description`) returns the session `url`. `callbackUrl` becomes `success_url` and is
+  required; a chosen payment method becomes `payment_method_types`.
 
 ### 5.3 Idempotency
 
 Every `createPayment` call needs an `idempotencyKey`, usually derived from the order ID. The
-first successful result is stored under that key, and any repeat call (a double-clicked
-button, a client retry) returns the stored result instead of creating a second checkout. The
-request is fingerprinted, so reusing a key for a different payment is an error. Where a gateway
-supports it, the key is also forwarded (Stripe's `Idempotency-Key` header) as a second layer of
-protection.
+first successful result is stored under that key, and any repeat call returns it instead of
+creating a second checkout. The request is fingerprinted (SHA-256 via Web Crypto), so reusing a
+key for a different payment is an error. Concurrent calls with the same key share one request.
+Where a gateway supports it, the key is also forwarded (Stripe's `Idempotency-Key` header).
 
 The store is an interface (`get` and `set`), so production users can back it with Redis or
 Postgres. The in-memory store is for tests and single-instance apps.
@@ -106,50 +116,69 @@ Postgres. The in-memory store is for tests and single-instance apps.
 
 `handleWebhook(gatewayId, rawBody, headers)`:
 
-1. Verifies the signature using the **raw** request body. A parsed and re-serialised body
-   fails verification.
-   - **Paystack:** HMAC-SHA512 of the body with the secret key, sent in `x-paystack-signature`.
-   - **Stripe:** HMAC-SHA256 of `"{timestamp}.{body}"` with the endpoint secret, sent in
-     `Stripe-Signature`. Timestamps older than 5 minutes are rejected to stop replays.
-2. Normalises the event to `payment.succeeded`, `payment.failed` or `unknown`.
-3. Throws `WebhookSignatureError` if verification fails. The caller should respond with 400.
+1. Verifies the signature over the **raw** body with `crypto.subtle.verify` (constant time).
+   - **Paystack:** HMAC-SHA512 of the body with the secret key, in `x-paystack-signature`.
+   - **Stripe:** HMAC-SHA256 of `"{timestamp}.{body}"` with the endpoint secret, in
+     `Stripe-Signature`. Timestamps more than 5 minutes off are rejected to stop replays.
+2. Normalises the event to `payment.succeeded`, `payment.failed` or `unknown`, with an `id` the
+   caller can use to skip redelivered events.
+3. Rejects with `WebhookSignatureError` if verification fails; the caller responds with 400.
 
-## 6. Gateway support
+### 5.5 Adapter contract
 
-| Gateway | v1 | Notes |
+The `Gateway` interface in `src/types.ts` is the contract, and `tests/conformance.ts` is its
+executable specification. `CONTRIBUTING.md` walks through adding a gateway. Adapters are written
+**only from each provider's public documentation**.
+
+## 6. Gateway coverage
+
+One well-tested gateway per region before going deep in any one region.
+
+| Region | Gateway | Status |
 |---|---|---|
-| Paystack | ✅ | Hosted checkout. NGN, GHS, ZAR, KES, USD. |
-| Stripe | ✅ | Stripe Checkout (hosted). |
-| Flutterwave | Phase 2 | Strong Africa coverage; sandbox is easy to get. |
-| OPay | Later | Developer access takes longer to arrange. |
-| Interswitch | Later | Same as OPay. |
-| Nomba | Later | Same as OPay. |
+| Africa | Paystack | ✅ Supported |
+| Global | Stripe | ✅ Supported |
+| Africa | Flutterwave | Next |
+| India | Razorpay | Wanted |
+| Latin America | Mercado Pago | Wanted |
+| Europe | Mollie | Wanted |
+| Southeast Asia | Xendit | Wanted |
+| Global | PayPal | Wanted |
 
-Adapters are written **only from each provider's public documentation**.
+## 7. Roadmap
 
-## 7. Milestones
-
-| Phase | Scope | Done when |
+| Version | Scope | Done when |
 |---|---|---|
-| **0. Core** *(done)* | Types, idempotency, Paystack and Stripe hosted checkout, gateway listing, webhooks, unit tests | `pnpm test` and `pnpm build` pass |
-| **1. Sandbox-verified** | Run both adapters against real sandbox accounts; record responses as test fixtures | A real test payment completes on each gateway |
-| **2. Third gateway** | Flutterwave adapter | Passes the same adapter test suite |
-| **3. Automatic fallback** | Optional routing: try the next gateway when one is down, with circuit breakers | Kill one gateway in a demo and the payment still goes through |
-| **4. Launch** | Docs site, npm publish `0.1.0`, blog post | Installable with `pnpm add` |
+| **0.1** | Core API, Paystack and Stripe hosted checkout, payment methods, Web Crypto, conformance suite, contributor guide and CI *(done)*; verify both adapters against real sandbox accounts and record fixtures; publish to npm | `pnpm add kassa` works and a real test payment completes on each gateway |
+| **0.2** | One gateway per region (Flutterwave, Razorpay, Mercado Pago, Mollie); filter payment methods by customer country as well as currency | Each new adapter passes the conformance suite and a sandbox payment |
+| **0.3** | Refunds; webhook helpers for common frameworks (Next.js, Express, Hono) | Refunds work on every supported gateway |
+| **0.4** | Opt-in automatic fallback: try the next gateway offering the same method when one is down, with circuit breakers | A demo payment still goes through with one gateway switched off |
+| **1.0** | Stable adapter contract; adapters as separate packages (`@kassa/stripe`, …); docs site | No breaking changes planned to the contract |
 
 ## 8. Testing strategy
 
-- **Unit:** gateway listing, idempotency and money validation, against a fake in-memory gateway.
-- **Adapter:** each adapter is tested against recorded JSON fixtures with `fetch` mocked:
-  checkout creation, verification, and webhook parsing and signature checks.
-- **Integration (manual or CI with secrets):** real sandbox calls, run before each release.
-- **Signatures:** valid, tampered, wrong-secret and expired-timestamp cases for every gateway.
+- **Unit:** listing, payment methods, idempotency, amount checks and validation, against a fake
+  in-memory gateway.
+- **Conformance:** every adapter runs the shared suite: self-description, hosted checkout, error
+  classification, no secret leakage, status mapping and webhook signatures.
+- **Adapter-specific:** request body shape, status and event mapping, against fixtures based on
+  real responses with `fetch` mocked.
+- **Portability:** a test fails if `src/` uses Node-only APIs.
+- **Integration (manual, or CI with secrets):** real sandbox calls before each release.
+- **CI:** typecheck, tests and build on Node 20, 22 and 24 for every push and pull request.
 
-## 9. Risks
+## 9. Sustainability
+
+Kassa stays free: MIT, no paid tier, no fees on payments. Maintenance can be supported through
+GitHub Sponsors or Open Collective, and gateway coverage comes from contributors through the
+adapter contract and conformance suite.
+
+## 10. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Gateway APIs change | Fixture tests catch drift. Each adapter links the API docs it was written against. |
-| Users move real money through bugs | Strict tests and a clear "pre-1.0" warning; `SECURITY.md` explains how to report issues. |
-| Slow sandbox access for OPay, Interswitch and Nomba | Ship with Paystack and Stripe first; add the others when access comes through. |
-| Currencies differ across gateways | Adapters declare `supportedCurrencies`; `listGateways({ currency })` only offers gateways that can charge it. |
+| Gateway APIs change | Fixture tests catch drift; each adapter links the API docs it was written against. |
+| Community adapters vary in quality | The conformance suite is required for every adapter; PRs state the API version and sandbox testing. |
+| Users move real money through bugs | Strict tests, a clear pre-1.0 warning, and `SECURITY.md` for private reports. |
+| Payment method names differ across gateways | Kassa defines common method names; adapters map them to their gateway's terms and may add gateway-specific ones. |
+| Currencies differ across gateways | Adapters declare `supportedCurrencies`; listing and `createPayment` only offer gateways that can charge the currency. |
