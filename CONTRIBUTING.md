@@ -110,3 +110,15 @@ approach. Keep pull requests small and focused, with tests for the behaviour you
 Use [Conventional Commits](https://www.conventionalcommits.org): `feat:`, `fix:`, `docs:`,
 `test:`, `refactor:`, `build:`, `ci:` or `chore:`, followed by a short description in the
 imperative, e.g. `feat: add Razorpay adapter`.
+
+## Releasing (maintainers)
+
+1. Move the changes under a new version heading in [`CHANGELOG.md`](CHANGELOG.md) and bump
+   `version` in `package.json` in the same pull request.
+2. After it is merged, tag `main` and push the tag:
+   ```sh
+   git tag v0.2.0 && git push origin v0.2.0
+   ```
+3. The [release workflow](.github/workflows/release.yml) checks that the tag matches
+   `package.json`, runs every check, publishes to npm with provenance and creates the GitHub
+   release from the changelog. It needs the `NPM_TOKEN` repository secret.
