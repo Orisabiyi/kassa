@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { GatewayError, StripeGateway, ValidationError, WebhookSignatureError } from "../src";
+import { StripeGateway, ValidationError, WebhookSignatureError } from "../src";
+import { describeGatewayConformance } from "./conformance";
 
 const WEBHOOK_SECRET = "whsec_test";
 const NOW_MS = 1_765_000_000_000;
@@ -11,7 +12,7 @@ function mockFetch(status: number, body: unknown) {
   );
 }
 
-const gatewayWith = (fetch = mockFetch(200, {})) =>
+const gatewayWith = (fetch: typeof globalThis.fetch = mockFetch(200, {})) =>
   new StripeGateway({ secretKey: "sk_test_x", webhookSecret: WEBHOOK_SECRET, fetch, now: () => NOW_MS });
 
 const session = { id: "cs_test_123", url: "https://checkout.stripe.com/c/pay/cs_test_123" };
@@ -23,6 +24,30 @@ const request = {
   customer: { email: "ada@example.com" },
   callbackUrl: "https://shop.test/paid",
 };
+
+describeGatewayConformance("Stripe", {
+  create: (fetch) => gatewayWith(fetch),
+  secretKey: "sk_test_x",
+  request,
+  initializeResponse: session,
+  verifyResponses: [
+    { status: "succeeded", response: { ...session, status: "complete", payment_status: "paid" } },
+    { status: "pending", response: { ...session, status: "open", payment_status: "unpaid" } },
+    { status: "failed", response: { ...session, status: "expired", payment_status: "unpaid" } },
+  ],
+  successWebhook: {
+    reference: "cs_test_123",
+    body: JSON.stringify({
+      id: "evt_1",
+      type: "checkout.session.completed",
+      data: { object: { id: "cs_test_123", payment_status: "paid", amount_total: 2500, currency: "usd" } },
+    }),
+  },
+  signWebhook: (body, secret = WEBHOOK_SECRET) => {
+    const t = NOW_MS / 1000;
+    return { "stripe-signature": `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")}` };
+  },
+});
 
 describe("StripeGateway", () => {
   it("describes itself for a payment picker", () => {
@@ -117,10 +142,6 @@ describe("StripeGateway.verify", () => {
     expect(result.status).toBe(expected);
     expect(result.money).toEqual({ amount: 2500, currency: "USD" });
     expect(fetch.mock.calls[0]![0]).toBe("https://api.stripe.com/v1/checkout/sessions/cs_test_123");
-  });
-
-  it("throws a GatewayError for a response that isn't a checkout session", async () => {
-    await expect(gatewayWith(mockFetch(200, {})).verify("cs_test_123")).rejects.toBeInstanceOf(GatewayError);
   });
 });
 

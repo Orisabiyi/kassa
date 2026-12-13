@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { GatewayError, PaystackGateway, WebhookSignatureError } from "../src";
+import { describeGatewayConformance } from "./conformance";
 
 const SECRET = "sk_test_secret";
 
@@ -17,6 +18,31 @@ const request = {
   customer: { email: "ada@example.com" },
   callbackUrl: "https://shop.test/paid",
 };
+
+describeGatewayConformance("Paystack", {
+  create: (fetch) => new PaystackGateway({ secretKey: SECRET, fetch }),
+  secretKey: SECRET,
+  request,
+  initializeResponse: {
+    status: true,
+    data: { authorization_url: "https://checkout.paystack.com/x1", reference: "ks-abc-paystack" },
+  },
+  verifyResponses: [
+    { status: "succeeded", response: { data: { status: "success", amount: 500_000, currency: "NGN" } } },
+    { status: "pending", response: { data: { status: "abandoned", amount: 500_000, currency: "NGN" } } },
+    { status: "failed", response: { data: { status: "failed", amount: 500_000, currency: "NGN" } } },
+  ],
+  successWebhook: {
+    reference: "ks-abc-paystack",
+    body: JSON.stringify({
+      event: "charge.success",
+      data: { id: 1, reference: "ks-abc-paystack", amount: 500_000, currency: "NGN", status: "success" },
+    }),
+  },
+  signWebhook: (body, secret = SECRET) => ({
+    "x-paystack-signature": createHmac("sha512", secret).update(body).digest("hex"),
+  }),
+});
 
 describe("PaystackGateway", () => {
   it("describes itself for a payment picker", () => {
@@ -62,25 +88,12 @@ describe("PaystackGateway.initialize", () => {
     expect(channels).toEqual([["bank_transfer"], ["bank"], undefined]);
   });
 
-  it("marks a 503 as retryable, so the caller can try again", async () => {
-    const gateway = new PaystackGateway({ secretKey: SECRET, fetch: mockFetch(503, { message: "down" }) });
-    await expect(gateway.initialize(request)).rejects.toMatchObject({ retryable: true, status: 503 });
-  });
-
-  it("marks a 400 as not retryable", async () => {
+  it("includes Paystack's own error message", async () => {
     const gateway = new PaystackGateway({ secretKey: SECRET, fetch: mockFetch(400, { message: "Invalid email" }) });
     const error = await gateway.initialize(request).catch((e) => e);
     expect(error).toBeInstanceOf(GatewayError);
     expect(error).toMatchObject({ retryable: false, status: 400 });
     expect(error.message).toContain("Invalid email");
-  });
-
-  it("marks a network failure as retryable", async () => {
-    const fetch = vi.fn(async () => {
-      throw new TypeError("fetch failed");
-    });
-    const gateway = new PaystackGateway({ secretKey: SECRET, fetch });
-    await expect(gateway.initialize(request)).rejects.toMatchObject({ retryable: true });
   });
 });
 
