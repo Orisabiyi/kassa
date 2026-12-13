@@ -1,3 +1,5 @@
+import type { Money } from "./types";
+
 export class KassaError extends Error {
   constructor(message: string) {
     super(message);
@@ -21,6 +23,25 @@ export class GatewayError extends KassaError {
     readonly status?: number,
   ) {
     super(message);
+  }
+}
+
+/**
+ * A payment succeeded, but for a different amount or currency than expected. Don't fulfil the
+ * order; investigate it.
+ */
+export class AmountMismatchError extends KassaError {
+  constructor(
+    readonly gateway: string,
+    readonly reference: string,
+    readonly expected: Money,
+    readonly actual: Money | undefined,
+  ) {
+    super(
+      `${gateway}: payment ${reference} was for ${
+        actual ? `${actual.amount} ${actual.currency}` : "an unknown amount"
+      }, expected ${expected.amount} ${expected.currency}.`,
+    );
   }
 }
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { GatewayError, Kassa, ValidationError } from "../src";
+import { AmountMismatchError, GatewayError, Kassa, ValidationError } from "../src";
 import type { CreatePaymentInput } from "../src";
 import { FakeGateway } from "./fake-gateway";
 
@@ -17,16 +17,44 @@ const payment = (overrides: Partial<CreatePaymentInput> = {}): CreatePaymentInpu
 });
 
 beforeEach(() => {
-  paystack = new FakeGateway("paystack", ["NGN", "USD"], "Paystack");
-  stripe = new FakeGateway("stripe", ["USD", "EUR"], "Stripe");
+  paystack = new FakeGateway("paystack", ["NGN", "USD"], "Paystack", ["card", "bank_transfer", "ussd"]);
+  stripe = new FakeGateway("stripe", ["USD", "EUR"], "Stripe", ["card", "sepa_debit"]);
   kassa = new Kassa({ gateways: [paystack, stripe], generateReference: () => "ks-test" });
 });
 
 describe("listGateways", () => {
   it("lists every registered gateway in order", () => {
     expect(kassa.listGateways()).toEqual([
-      { id: "paystack", displayName: "Paystack", supportedCurrencies: ["NGN", "USD"] },
-      { id: "stripe", displayName: "Stripe", supportedCurrencies: ["USD", "EUR"] },
+      {
+        id: "paystack",
+        displayName: "Paystack",
+        supportedCurrencies: ["NGN", "USD"],
+        paymentMethods: ["card", "bank_transfer", "ussd"],
+      },
+      { id: "stripe", displayName: "Stripe", supportedCurrencies: ["USD", "EUR"], paymentMethods: ["card", "sepa_debit"] },
+    ]);
+  });
+
+  it("lists only the gateways that offer a payment method", () => {
+    expect(kassa.listGateways({ paymentMethod: "ussd" }).map((g) => g.id)).toEqual(["paystack"]);
+    expect(kassa.listGateways({ paymentMethod: "card", currency: "EUR" }).map((g) => g.id)).toEqual(["stripe"]);
+  });
+});
+
+describe("listPaymentMethods", () => {
+  it("groups the gateways by the ways to pay they offer", () => {
+    expect(kassa.listPaymentMethods()).toEqual([
+      { method: "card", gateways: ["paystack", "stripe"] },
+      { method: "bank_transfer", gateways: ["paystack"] },
+      { method: "ussd", gateways: ["paystack"] },
+      { method: "sepa_debit", gateways: ["stripe"] },
+    ]);
+  });
+
+  it("only includes gateways that can charge the currency", () => {
+    expect(kassa.listPaymentMethods({ currency: "EUR" })).toEqual([
+      { method: "card", gateways: ["stripe"] },
+      { method: "sepa_debit", gateways: ["stripe"] },
     ]);
   });
 
@@ -60,6 +88,11 @@ describe("createPayment", () => {
     });
   });
 
+  it("opens the checkout on the payment method the customer chose", async () => {
+    await kassa.createPayment(payment({ paymentMethod: "ussd" }));
+    expect(paystack.calls[0]?.paymentMethod).toBe("ussd");
+  });
+
   it("does not try another gateway when the chosen one fails", async () => {
     paystack.mode = "down";
     await expect(kassa.createPayment(payment())).rejects.toMatchObject({ retryable: true, status: 503 });
@@ -69,6 +102,40 @@ describe("createPayment", () => {
   it("passes on a gateway's validation error", async () => {
     paystack.mode = "reject";
     await expect(kassa.createPayment(payment())).rejects.toBeInstanceOf(GatewayError);
+  });
+});
+
+describe("verifyPayment", () => {
+  const expected = { amount: 500_000, currency: "NGN" };
+
+  it("verifies with the gateway that created the payment", async () => {
+    await expect(kassa.verifyPayment("stripe", "ref")).resolves.toMatchObject({ gateway: "stripe" });
+    await expect(kassa.verifyPayment("nope", "ref")).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("passes when the paid amount matches the expected amount", async () => {
+    paystack.verified = { status: "succeeded", money: { amount: 500_000, currency: "ngn" } };
+    await expect(kassa.verifyPayment("paystack", "ref", { expected })).resolves.toMatchObject({
+      status: "succeeded",
+    });
+  });
+
+  it.each([
+    ["a different amount", { amount: 100, currency: "NGN" }],
+    ["a different currency", { amount: 500_000, currency: "USD" }],
+    ["an unknown amount", undefined],
+  ])("throws when a successful payment was for %s", async (_, money) => {
+    paystack.verified = { status: "succeeded", money };
+    const error = await kassa.verifyPayment("paystack", "ref", { expected }).catch((e) => e);
+    expect(error).toBeInstanceOf(AmountMismatchError);
+    expect(error).toMatchObject({ gateway: "paystack", reference: "ref", expected, actual: money });
+  });
+
+  it("doesn't compare amounts for payments that haven't succeeded", async () => {
+    paystack.verified = { status: "pending", money: { amount: 1, currency: "NGN" } };
+    await expect(kassa.verifyPayment("paystack", "ref", { expected })).resolves.toMatchObject({
+      status: "pending",
+    });
   });
 });
 
@@ -94,6 +161,7 @@ describe("idempotency", () => {
     ["metadata", { metadata: { orderId: "2" } }],
     ["callbackUrl", { callbackUrl: "https://elsewhere.test" }],
     ["description", { description: "Something else" }],
+    ["payment method", { paymentMethod: "ussd" }],
   ])("rejects a key reused with a different %s", async (_, change) => {
     const input = payment({ metadata: { orderId: "1" }, callbackUrl: "https://shop.test", description: "Order #1" });
     await kassa.createPayment(input);
@@ -125,6 +193,7 @@ describe("validation", () => {
     ["a missing gateway", { gateway: "" }],
     ["an unknown gateway", { gateway: "nope" }],
     ["a gateway that can't charge the currency", { gateway: "stripe" }],
+    ["a payment method the gateway doesn't offer", { paymentMethod: "sepa_debit" }],
   ])("rejects %s without calling a gateway", async (_, overrides) => {
     await expect(kassa.createPayment(payment(overrides))).rejects.toBeInstanceOf(ValidationError);
     expect(paystack.calls).toHaveLength(0);
@@ -138,10 +207,5 @@ describe("validation", () => {
 
   it("refuses duplicate gateway ids", () => {
     expect(() => new Kassa({ gateways: [paystack, new FakeGateway("paystack")] })).toThrow(ValidationError);
-  });
-
-  it("verifies with the named gateway", async () => {
-    await expect(kassa.verifyPayment("stripe", "ref")).resolves.toMatchObject({ gateway: "stripe" });
-    await expect(kassa.verifyPayment("nope", "ref")).rejects.toBeInstanceOf(ValidationError);
   });
 });

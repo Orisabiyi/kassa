@@ -1,11 +1,12 @@
 import { GatewayError, WebhookSignatureError } from "../errors";
-import { getHeader, hmacHex, safeEqualHex } from "../internal/crypto";
+import { getHeader, verifyHmacHex } from "../internal/crypto";
 import { requestJson } from "../internal/http";
 import type {
   Gateway,
   Headers,
   InitializeRequest,
   InitializeResponse,
+  PaymentMethod,
   PaymentStatus,
   VerifyResult,
   WebhookEvent,
@@ -16,6 +17,8 @@ export interface PaystackOptions {
   secretKey: string;
   /** Name to show customers. Default "Paystack". */
   displayName?: string;
+  /** Ways to pay on your Paystack checkout. Defaults to the main channels Paystack offers. */
+  paymentMethods?: PaymentMethod[];
   /** Override the currencies this account can charge. */
   supportedCurrencies?: string[];
   baseUrl?: string;
@@ -38,6 +41,7 @@ export class PaystackGateway implements Gateway {
   readonly id = "paystack";
   readonly displayName: string;
   readonly supportedCurrencies: readonly string[];
+  readonly paymentMethods: readonly PaymentMethod[];
   private readonly baseUrl: string;
   private readonly http: { fetch: typeof fetch; timeoutMs: number };
 
@@ -45,6 +49,7 @@ export class PaystackGateway implements Gateway {
     if (!options.secretKey) throw new Error("PaystackGateway: secretKey is required.");
     this.displayName = options.displayName ?? "Paystack";
     this.supportedCurrencies = options.supportedCurrencies ?? ["NGN", "GHS", "ZAR", "KES", "USD"];
+    this.paymentMethods = options.paymentMethods ?? ["card", "bank_transfer", "bank_account", "ussd", "mobile_money", "qr"];
     this.baseUrl = options.baseUrl ?? "https://api.paystack.co";
     this.http = { fetch: options.fetch ?? fetch, timeoutMs: options.timeoutMs ?? 10_000 };
   }
@@ -63,6 +68,7 @@ export class PaystackGateway implements Gateway {
           reference: request.reference,
           callback_url: request.callbackUrl,
           metadata: { ...request.metadata, idempotency_key: request.idempotencyKey },
+          channels: request.paymentMethod ? [toChannel(request.paymentMethod)] : undefined,
         }),
       },
       this.http,
@@ -96,17 +102,21 @@ export class PaystackGateway implements Gateway {
     };
   }
 
-  parseWebhook(rawBody: string, headers: Headers): WebhookEvent {
+  async parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent> {
     const signature = getHeader(headers, "x-paystack-signature");
     if (!signature) throw new WebhookSignatureError("paystack: missing x-paystack-signature", this.id);
-    const expected = hmacHex("sha512", this.options.secretKey, rawBody);
-    if (!safeEqualHex(signature, expected)) {
+    if (!(await verifyHmacHex("SHA-512", this.options.secretKey, rawBody, [signature]))) {
       throw new WebhookSignatureError("paystack: invalid webhook signature", this.id);
     }
 
-    const event = JSON.parse(rawBody) as { event?: string; data?: Partial<PaystackTransaction> };
+    const event = JSON.parse(rawBody) as {
+      event?: string;
+      data?: Partial<PaystackTransaction> & { id?: number | string };
+    };
     const data = event.data ?? {};
     return {
+      // Paystack events have no ID of their own; the event name plus the transaction ID is unique.
+      id: event.event && data.id !== undefined ? `${event.event}:${data.id}` : undefined,
       gateway: this.id,
       type: event.event === "charge.success" ? "payment.succeeded" : "unknown",
       reference: data.reference,
@@ -124,6 +134,11 @@ export class PaystackGateway implements Gateway {
       "Content-Type": "application/json",
     };
   }
+}
+
+/** Kassa's method names are Paystack's channel names, except "bank_account" (Paystack's "bank"). */
+function toChannel(method: PaymentMethod): string {
+  return method === "bank_account" ? "bank" : method;
 }
 
 function mapStatus(status: string): PaymentStatus {

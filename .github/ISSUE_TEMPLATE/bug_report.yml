@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in Kassa doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problems** (signature checks, double charges, leaked keys) must not be reported here.
+        See SECURITY.md to report them privately.
+        Never paste secret keys, webhook secrets or customer data.
+  - type: input
+    id: version
+    attributes:
+      label: Kassa version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: gateway
+    attributes:
+      label: Gateway
+      placeholder: paystack, stripe, …
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime and version
+      placeholder: Node 22, Bun 1.2, Cloudflare Workers, …
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal code to reproduce it
+      render: ts

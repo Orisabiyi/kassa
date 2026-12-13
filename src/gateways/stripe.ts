@@ -1,11 +1,12 @@
 import { GatewayError, ValidationError, WebhookSignatureError } from "../errors";
-import { getHeader, hmacHex, safeEqualHex } from "../internal/crypto";
+import { getHeader, verifyHmacHex } from "../internal/crypto";
 import { requestJson } from "../internal/http";
 import type {
   Gateway,
   Headers,
   InitializeRequest,
   InitializeResponse,
+  PaymentMethod,
   PaymentStatus,
   VerifyResult,
   WebhookEvent,
@@ -18,6 +19,11 @@ export interface StripeOptions {
   webhookSecret: string;
   /** Name to show customers. Default "Stripe". */
   displayName?: string;
+  /**
+   * Ways to pay on your Stripe checkout, as Stripe payment method types ("card", "link",
+   * "sepa_debit", "ideal", …). Default ["card"]; list the others you've enabled in Stripe.
+   */
+  paymentMethods?: PaymentMethod[];
   /** Override the currencies this account can charge. */
   supportedCurrencies?: string[];
   /** Reject webhooks signed more than this long ago, to stop replays. Default 300s. */
@@ -48,6 +54,7 @@ export class StripeGateway implements Gateway {
   readonly id = "stripe";
   readonly displayName: string;
   readonly supportedCurrencies: readonly string[];
+  readonly paymentMethods: readonly PaymentMethod[];
   private readonly baseUrl: string;
   private readonly http: { fetch: typeof fetch; timeoutMs: number };
   private readonly now: () => number;
@@ -57,6 +64,7 @@ export class StripeGateway implements Gateway {
     if (!options.webhookSecret) throw new Error("StripeGateway: webhookSecret is required.");
     this.displayName = options.displayName ?? "Stripe";
     this.supportedCurrencies = options.supportedCurrencies ?? ["USD", "EUR", "GBP", "CAD", "AUD"];
+    this.paymentMethods = options.paymentMethods ?? ["card"];
     this.baseUrl = options.baseUrl ?? "https://api.stripe.com";
     this.http = { fetch: options.fetch ?? fetch, timeoutMs: options.timeoutMs ?? 10_000 };
     this.now = options.now ?? Date.now;
@@ -75,6 +83,7 @@ export class StripeGateway implements Gateway {
       "line_items[0][price_data][unit_amount]": String(request.money.amount),
       "line_items[0][price_data][product_data][name]": request.description ?? "Payment",
     });
+    if (request.paymentMethod) form.set("payment_method_types[0]", request.paymentMethod);
     for (const [key, value] of Object.entries(request.metadata ?? {})) {
       form.set(`metadata[${key}]`, value);
     }
@@ -125,7 +134,7 @@ export class StripeGateway implements Gateway {
     };
   }
 
-  parseWebhook(rawBody: string, headers: Headers): WebhookEvent {
+  async parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent> {
     const header = getHeader(headers, "stripe-signature");
     if (!header) throw new WebhookSignatureError("stripe: missing Stripe-Signature", this.id);
 
@@ -141,8 +150,8 @@ export class StripeGateway implements Gateway {
       throw new WebhookSignatureError("stripe: malformed Stripe-Signature", this.id);
     }
 
-    const expected = hmacHex("sha256", this.options.webhookSecret, `${timestamp}.${rawBody}`);
-    if (!signatures.some((signature) => safeEqualHex(signature, expected))) {
+    const signedPayload = `${timestamp}.${rawBody}`;
+    if (!(await verifyHmacHex("SHA-256", this.options.webhookSecret, signedPayload, signatures))) {
       throw new WebhookSignatureError("stripe: invalid webhook signature", this.id);
     }
     const ageSeconds = Math.abs(this.now() / 1000 - Number(timestamp));
@@ -150,9 +159,14 @@ export class StripeGateway implements Gateway {
       throw new WebhookSignatureError("stripe: webhook timestamp outside tolerance", this.id);
     }
 
-    const event = JSON.parse(rawBody) as { type?: string; data?: { object?: Partial<CheckoutSession> } };
+    const event = JSON.parse(rawBody) as {
+      id?: string;
+      type?: string;
+      data?: { object?: Partial<CheckoutSession> };
+    };
     const session = event.data?.object ?? {};
     return {
+      id: event.id,
       gateway: this.id,
       type: eventType(event.type, session.payment_status),
       reference: session.id,

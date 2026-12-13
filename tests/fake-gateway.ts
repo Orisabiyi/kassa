@@ -13,11 +13,14 @@ export type FakeMode = "ok" | "down" | "reject";
 export class FakeGateway implements Gateway {
   mode: FakeMode = "ok";
   calls: InitializeRequest[] = [];
+  /** What `verify` reports. */
+  verified: Pick<VerifyResult, "status" | "money"> = { status: "succeeded" };
 
   constructor(
     readonly id: string,
     readonly supportedCurrencies: readonly string[] = ["NGN", "USD"],
     readonly displayName = id,
+    readonly paymentMethods: readonly string[] = ["card"],
   ) {}
 
   async initialize(request: InitializeRequest): Promise<InitializeResponse> {
@@ -37,10 +40,10 @@ export class FakeGateway implements Gateway {
   }
 
   async verify(reference: string): Promise<VerifyResult> {
-    return { gateway: this.id, reference, status: "succeeded", raw: {} };
+    return { gateway: this.id, reference, ...this.verified, raw: {} };
   }
 
-  parseWebhook(): WebhookEvent {
+  async parseWebhook(): Promise<WebhookEvent> {
     return { gateway: this.id, type: "unknown", raw: {} };
   }
 }

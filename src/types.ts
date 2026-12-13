@@ -10,6 +10,19 @@ export interface Money {
   currency: Currency;
 }
 
+/**
+ * A way for the customer to pay. Common methods are listed for autocomplete; an adapter can
+ * offer others, e.g. Stripe's "sepa_debit" or "ideal".
+ */
+export type PaymentMethod =
+  | "card"
+  | "bank_transfer"
+  | "bank_account"
+  | "ussd"
+  | "mobile_money"
+  | "qr"
+  | (string & {});
+
 export interface Customer {
   email: string;
   name?: string;
@@ -31,6 +44,14 @@ export interface GatewayInfo {
   /** Name to show customers, e.g. "Paystack". */
   displayName: string;
   supportedCurrencies: string[];
+  paymentMethods: PaymentMethod[];
+}
+
+/** One way to pay, with the gateways that offer it, for a "how would you like to pay?" list. */
+export interface PaymentMethodOption {
+  method: PaymentMethod;
+  /** IDs of the gateways that offer this method, in registration order. */
+  gateways: string[];
 }
 
 export interface CreatePaymentInput {
@@ -41,6 +62,11 @@ export interface CreatePaymentInput {
   idempotencyKey: string;
   /** ID of the gateway the customer chose, e.g. from `listGateways()`. */
   gateway: string;
+  /**
+   * Open the checkout on just this way to pay, e.g. the method the customer picked from
+   * `listPaymentMethods()`. It must be one the gateway offers. Leave it out to offer them all.
+   */
+  paymentMethod?: PaymentMethod;
   money: Money;
   customer: Customer;
   /** Where the gateway sends the customer after paying. Required by Stripe. */
@@ -68,6 +94,11 @@ export interface VerifyResult {
 }
 
 export interface WebhookEvent {
+  /**
+   * Identifies this event. Gateways resend webhooks until they get a 2xx response, so the same
+   * event can arrive more than once: record the IDs you've handled and skip repeats.
+   */
+  id?: string;
   gateway: string;
   type: "payment.succeeded" | "payment.failed" | "unknown";
   reference?: string;
@@ -86,6 +117,8 @@ export interface InitializeRequest {
   callbackUrl?: string;
   description?: string;
   metadata?: Record<string, string>;
+  /** Limit the checkout to this method. Always one of the adapter's `paymentMethods`. */
+  paymentMethod?: PaymentMethod;
 }
 
 export interface InitializeResponse {
@@ -108,8 +141,10 @@ export interface Gateway {
   readonly displayName: string;
   /** Upper-case ISO currency codes this gateway can charge. */
   readonly supportedCurrencies: readonly string[];
+  /** Ways to pay on this gateway's checkout. */
+  readonly paymentMethods: readonly PaymentMethod[];
   initialize(request: InitializeRequest): Promise<InitializeResponse>;
   verify(reference: string): Promise<VerifyResult>;
-  /** Verify the signature on a webhook and normalise it. Throws `WebhookSignatureError`. */
-  parseWebhook(rawBody: string, headers: Headers): WebhookEvent;
+  /** Verify the signature on a webhook and normalise it. Rejects with `WebhookSignatureError`. */
+  parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent>;
 }

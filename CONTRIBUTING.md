@@ -1,0 +1,112 @@
+# Contributing to Kassa
+
+Thanks for helping. Kassa aims to be one open interface for every payment gateway, in every
+market, and most of that coverage comes from contributors who know their local gateways.
+
+## Ground rules
+
+- **Public documentation only.** Write adapters from each gateway's public API docs. Don't use
+  code or knowledge you only have through an employer or an NDA.
+- **No runtime dependencies, no Node-only APIs** in `src/`. Use `fetch` and Web Crypto
+  (`crypto.subtle`, `crypto.randomUUID`). `tests/runtime.test.ts` enforces this.
+- **Never log or include secret keys** in errors, test output or fixtures. Use obvious fakes like
+  `sk_test_secret`.
+- **Security issues** go through [`SECURITY.md`](SECURITY.md), not public issues.
+
+## Setup
+
+You need Node 20+ and pnpm (the version is pinned in `package.json`; `corepack enable` sets it up).
+
+```bash
+pnpm install
+pnpm test        # all tests, including every adapter's conformance suite
+pnpm typecheck
+pnpm build
+```
+
+## Adding a gateway
+
+An adapter is one class that implements the `Gateway` interface in
+[`src/types.ts`](src/types.ts). [`src/gateways/paystack.ts`](src/gateways/paystack.ts) is the
+simplest one to copy.
+
+### 1. Write the adapter: `src/gateways/<id>.ts`
+
+```ts
+export class ExampleGateway implements Gateway {
+  readonly id = "example";                 // lower-case, stable: users pass it to createPayment
+  readonly displayName: string;            // what customers see; let users override it
+  readonly supportedCurrencies: readonly string[];
+  readonly paymentMethods: readonly PaymentMethod[];
+
+  async initialize(request: InitializeRequest): Promise<InitializeResponse> { … }
+  async verify(reference: string): Promise<VerifyResult> { … }
+  async parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent> { … }
+}
+```
+
+What each method must do:
+
+- **`initialize`** creates a checkout on the gateway's **hosted page** and returns
+  `{ reference, checkout: { type: "redirect", url } }`.
+  - Make the HTTP call with `requestJson` from `src/internal/http.ts`. It turns failures into
+    `GatewayError` and marks network errors, timeouts, HTTP 5xx and 429 as retryable.
+  - If the response is missing what you need, throw a retryable `GatewayError`, not a `TypeError`.
+  - Forward `request.idempotencyKey` if the gateway supports idempotency keys, and keep the
+    request body identical for the same key.
+  - If `request.paymentMethod` is set, limit the checkout to that method.
+- **`verify`** looks up a payment and maps the gateway's status to `"succeeded"`, `"pending"` or
+  `"failed"`. Only map to `"succeeded"` when the money has actually been captured. Return the
+  amount in minor units with an upper-case currency.
+- **`parseWebhook`** checks the signature over the **raw** body with `verifyHmacHex` from
+  `src/internal/crypto.ts` (or another constant-time check) before parsing anything, and rejects
+  with `WebhookSignatureError` if it fails. Reject stale timestamps if the gateway signs them.
+  Then map the event to `payment.succeeded`, `payment.failed` or `unknown`, with an `id` for
+  deduplication.
+- Accept an injectable `fetch` and `baseUrl`, and a `now` clock if you check timestamps, so the
+  adapter can be tested without the network.
+- Link the API docs you wrote it against in the class's doc comment.
+
+### 2. Test it: `tests/<id>.test.ts`
+
+Run the shared conformance suite, then add tests for anything specific to your gateway (request
+body shape, status mapping, event types):
+
+```ts
+import { describeGatewayConformance } from "./conformance";
+
+describeGatewayConformance("Example", {
+  create: (fetch) => new ExampleGateway({ secretKey: "sk_test_secret", fetch }),
+  secretKey: "sk_test_secret",
+  request: { reference: "ks-test", idempotencyKey: "order_1", money: { amount: 1000, currency: "USD" },
+             customer: { email: "ada@example.com" }, callbackUrl: "https://shop.test/paid" },
+  initializeResponse: { /* a real create-checkout response from the docs or your sandbox */ },
+  verifyResponses: [{ status: "succeeded", response: { /* … */ } } /* , pending, failed */],
+  successWebhook: { reference: "…", body: JSON.stringify({ /* a real success event */ }) },
+  signWebhook: (body, secret = "whsec_test") => ({ "x-example-signature": /* sign it */ "" }),
+});
+```
+
+Base fixtures on real responses: from the gateway's docs, or better, recorded from its sandbox
+with secrets and personal data removed.
+
+### 3. Export and document it
+
+- Export the class and its options type from [`src/index.ts`](src/index.ts).
+- Add a row to the gateway table in [`README.md`](README.md).
+
+### 4. Open a pull request
+
+Say which API version you wrote against and whether you tested it against a real sandbox
+account. CI runs the typecheck, every test and the build on Node 20, 22 and 24.
+
+## Other changes
+
+For anything bigger than a bug fix or an adapter, open an issue first so we can agree on the
+approach. Keep pull requests small and focused, with tests for the behaviour you change.
+
+## Commit messages
+
+Use [Conventional Commits](https://www.conventionalcommits.org): `feat:`, `fix:`, `docs:`,
+`test:`, `refactor:`, `build:`, `ci:` or `chore:`, followed by a short description in the
+imperative, e.g. `feat: add Razorpay adapter`.

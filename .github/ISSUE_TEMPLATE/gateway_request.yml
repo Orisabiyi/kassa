@@ -1,0 +1,35 @@
+name: Gateway request
+description: Ask for (or offer to build) an adapter for a payment gateway.
+labels: [gateway]
+body:
+  - type: input
+    id: gateway
+    attributes:
+      label: Gateway
+      placeholder: Razorpay
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Link to its public API docs
+    validations:
+      required: true
+  - type: input
+    id: markets
+    attributes:
+      label: Countries and currencies it serves
+      placeholder: India, INR
+  - type: input
+    id: methods
+    attributes:
+      label: Payment methods customers use on it
+      placeholder: card, UPI, net banking
+  - type: checkboxes
+    id: checkout
+    attributes:
+      label: Requirements
+      options:
+        - label: It has a hosted checkout page (Kassa redirects customers there to pay).
+        - label: It has a sandbox or test mode.
+        - label: I'd like to build this adapter myself (see CONTRIBUTING.md).
