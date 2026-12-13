@@ -54,6 +54,7 @@
     "build": "tsup",
     "test": "vitest run",
     "test:watch": "vitest",
+    "smoke": "node smoke/runtime-smoke.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
