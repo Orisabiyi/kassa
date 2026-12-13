@@ -115,6 +115,7 @@ const payment = await kassa.createPayment({
   money: { amount: 2500, currency: "USD" },
   customer: { email: "ada@example.com" },
   callbackUrl: "https://shop.example.com/paid",
+  cancelUrl: "https://shop.example.com/cart", // optional: where the cancel button goes
   description: `Order #${order.id}`,
 });
 
@@ -189,7 +190,7 @@ no fees: it's a free, MIT-licensed library, not a service.
 
 The same `idempotencyKey` always returns the same checkout, so a double-clicked button can't
 create two. Reusing a key with a different gateway, payment method, amount, currency, email,
-`callbackUrl`, `description` or `metadata` throws a `ValidationError`. Failed calls aren't
+`callbackUrl`, `cancelUrl`, `description` or `metadata` throws a `ValidationError`. Failed calls aren't
 remembered, so the same key can be retried.
 
 The default in-memory store only protects a single process. Use a shared `idempotencyStore`
