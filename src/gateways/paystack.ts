@@ -1,5 +1,5 @@
 import { GatewayError, WebhookSignatureError } from "../errors";
-import { getHeader, hmacHex, safeEqualHex } from "../internal/crypto";
+import { getHeader, verifyHmacHex } from "../internal/crypto";
 import { requestJson } from "../internal/http";
 import type {
   Gateway,
@@ -96,11 +96,10 @@ export class PaystackGateway implements Gateway {
     };
   }
 
-  parseWebhook(rawBody: string, headers: Headers): WebhookEvent {
+  async parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent> {
     const signature = getHeader(headers, "x-paystack-signature");
     if (!signature) throw new WebhookSignatureError("paystack: missing x-paystack-signature", this.id);
-    const expected = hmacHex("sha512", this.options.secretKey, rawBody);
-    if (!safeEqualHex(signature, expected)) {
+    if (!(await verifyHmacHex("SHA-512", this.options.secretKey, rawBody, [signature]))) {
       throw new WebhookSignatureError("paystack: invalid webhook signature", this.id);
     }
 

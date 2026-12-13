@@ -1,5 +1,5 @@
 import { GatewayError, ValidationError, WebhookSignatureError } from "../errors";
-import { getHeader, hmacHex, safeEqualHex } from "../internal/crypto";
+import { getHeader, verifyHmacHex } from "../internal/crypto";
 import { requestJson } from "../internal/http";
 import type {
   Gateway,
@@ -125,7 +125,7 @@ export class StripeGateway implements Gateway {
     };
   }
 
-  parseWebhook(rawBody: string, headers: Headers): WebhookEvent {
+  async parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent> {
     const header = getHeader(headers, "stripe-signature");
     if (!header) throw new WebhookSignatureError("stripe: missing Stripe-Signature", this.id);
 
@@ -141,8 +141,8 @@ export class StripeGateway implements Gateway {
       throw new WebhookSignatureError("stripe: malformed Stripe-Signature", this.id);
     }
 
-    const expected = hmacHex("sha256", this.options.webhookSecret, `${timestamp}.${rawBody}`);
-    if (!signatures.some((signature) => safeEqualHex(signature, expected))) {
+    const signedPayload = `${timestamp}.${rawBody}`;
+    if (!(await verifyHmacHex("SHA-256", this.options.webhookSecret, signedPayload, signatures))) {
       throw new WebhookSignatureError("stripe: invalid webhook signature", this.id);
     }
     const ageSeconds = Math.abs(this.now() / 1000 - Number(timestamp));

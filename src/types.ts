@@ -110,6 +110,6 @@ export interface Gateway {
   readonly supportedCurrencies: readonly string[];
   initialize(request: InitializeRequest): Promise<InitializeResponse>;
   verify(reference: string): Promise<VerifyResult>;
-  /** Verify the signature on a webhook and normalise it. Throws `WebhookSignatureError`. */
-  parseWebhook(rawBody: string, headers: Headers): WebhookEvent;
+  /** Verify the signature on a webhook and normalise it. Rejects with `WebhookSignatureError`. */
+  parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent>;
 }

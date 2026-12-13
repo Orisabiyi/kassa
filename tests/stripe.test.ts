@@ -126,8 +126,8 @@ describe("StripeGateway.parseWebhook", () => {
     `t=${timestampSec},v1=${createHmac("sha256", secret).update(`${timestampSec}.${payload}`).digest("hex")}`;
   const nowSec = NOW_MS / 1000;
 
-  it("accepts a correctly signed, recent event", () => {
-    const event = gatewayWith().parseWebhook(body, { "stripe-signature": header(nowSec - 10) });
+  it("accepts a correctly signed, recent event", async () => {
+    const event = await gatewayWith().parseWebhook(body, { "stripe-signature": header(nowSec - 10) });
     expect(event).toMatchObject({
       type: "payment.succeeded",
       reference: "cs_test_123",
@@ -141,33 +141,38 @@ describe("StripeGateway.parseWebhook", () => {
     ["checkout.session.async_payment_failed", "unpaid", "payment.failed"],
     ["checkout.session.expired", "unpaid", "payment.failed"],
     ["customer.created", undefined, "unknown"],
-  ])("maps %s (payment_status %s) to %s", (type, paymentStatus, expected) => {
+  ])("maps %s (payment_status %s) to %s", async (type, paymentStatus, expected) => {
     const payload = eventBody(type, { payment_status: paymentStatus });
-    const event = gatewayWith().parseWebhook(payload, {
+    const event = await gatewayWith().parseWebhook(payload, {
       "stripe-signature": header(nowSec, WEBHOOK_SECRET, payload),
     });
     expect(event.type).toBe(expected);
   });
 
-  it("accepts the header when another v1 signature is also present (secret rotation)", () => {
-    const withExtra = `${header(nowSec)},v1=${"0".repeat(64)}`;
-    expect(() => gatewayWith().parseWebhook(body, { "Stripe-Signature": withExtra })).not.toThrow();
+  it("accepts the header when another v1 signature is also present (secret rotation)", async () => {
+    const withExtra = `t=${nowSec},v1=${"0".repeat(64)},${header(nowSec).split(",")[1]}`;
+    await expect(gatewayWith().parseWebhook(body, { "Stripe-Signature": withExtra })).resolves.toBeDefined();
   });
 
-  it("rejects an old timestamp, to stop replays", () => {
-    expect(() => gatewayWith().parseWebhook(body, { "stripe-signature": header(nowSec - 301) })).toThrow(
-      WebhookSignatureError,
-    );
+  it("rejects an old timestamp, to stop replays", async () => {
+    await expect(
+      gatewayWith().parseWebhook(body, { "stripe-signature": header(nowSec - 301) }),
+    ).rejects.toThrow(WebhookSignatureError);
   });
 
-  it("rejects a signature made with another secret", () => {
-    expect(() =>
+  it("rejects a signature made with another secret", async () => {
+    await expect(
       gatewayWith().parseWebhook(body, { "stripe-signature": header(nowSec, "whsec_other") }),
-    ).toThrow(WebhookSignatureError);
+    ).rejects.toThrow(WebhookSignatureError);
   });
 
-  it("rejects a malformed header", () => {
-    expect(() => gatewayWith().parseWebhook(body, { "stripe-signature": "garbage" })).toThrow(
+  it.each([
+    ["garbage", "garbage"],
+    ["no signature", `t=${nowSec}`],
+    ["no timestamp", "v1=" + "0".repeat(64)],
+    ["a non-hex signature", `t=${nowSec},v1=${"z".repeat(64)}`],
+  ])("rejects a header with %s", async (_, value) => {
+    await expect(gatewayWith().parseWebhook(body, { "stripe-signature": value })).rejects.toThrow(
       WebhookSignatureError,
     );
   });

@@ -40,7 +40,7 @@ export class FakeGateway implements Gateway {
     return { gateway: this.id, reference, status: "succeeded", raw: {} };
   }
 
-  parseWebhook(): WebhookEvent {
+  async parseWebhook(): Promise<WebhookEvent> {
     return { gateway: this.id, type: "unknown", raw: {} };
   }
 }

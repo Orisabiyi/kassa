@@ -100,8 +100,8 @@ describe("PaystackGateway.parseWebhook", () => {
   const sign = (payload: string, secret = SECRET) =>
     createHmac("sha512", secret).update(payload).digest("hex");
 
-  it("accepts a correctly signed event", () => {
-    const event = gateway.parseWebhook(body, { "x-paystack-signature": sign(body) });
+  it("accepts a correctly signed event", async () => {
+    const event = await gateway.parseWebhook(body, { "x-paystack-signature": sign(body) });
     expect(event).toMatchObject({
       type: "payment.succeeded",
       reference: "ks-abc-paystack",
@@ -109,24 +109,36 @@ describe("PaystackGateway.parseWebhook", () => {
     });
   });
 
-  it("finds the signature header regardless of case", () => {
-    expect(() => gateway.parseWebhook(body, { "X-Paystack-Signature": sign(body) })).not.toThrow();
+  it("finds the signature header regardless of case", async () => {
+    await expect(gateway.parseWebhook(body, { "X-Paystack-Signature": sign(body) })).resolves.toBeDefined();
   });
 
-  it("rejects a tampered body", () => {
+  it("accepts an upper-case hex signature", async () => {
+    await expect(
+      gateway.parseWebhook(body, { "x-paystack-signature": sign(body).toUpperCase() }),
+    ).resolves.toBeDefined();
+  });
+
+  it("rejects a tampered body", async () => {
     const tampered = body.replace("500000", "1");
-    expect(() => gateway.parseWebhook(tampered, { "x-paystack-signature": sign(body) })).toThrow(
+    await expect(gateway.parseWebhook(tampered, { "x-paystack-signature": sign(body) })).rejects.toThrow(
       WebhookSignatureError,
     );
   });
 
-  it("rejects a signature made with another secret", () => {
-    expect(() =>
+  it("rejects a signature made with another secret", async () => {
+    await expect(
       gateway.parseWebhook(body, { "x-paystack-signature": sign(body, "sk_test_other") }),
-    ).toThrow(WebhookSignatureError);
+    ).rejects.toThrow(WebhookSignatureError);
   });
 
-  it("rejects a missing signature", () => {
-    expect(() => gateway.parseWebhook(body, {})).toThrow(WebhookSignatureError);
+  it.each([
+    ["missing", {}],
+    ["empty", { "x-paystack-signature": "" }],
+    ["not hex", { "x-paystack-signature": "z".repeat(128) }],
+    ["odd-length hex", { "x-paystack-signature": "abc" }],
+    ["truncated", { "x-paystack-signature": sign(body).slice(0, 64) }],
+  ])("rejects a %s signature", async (_, headers) => {
+    await expect(gateway.parseWebhook(body, headers)).rejects.toThrow(WebhookSignatureError);
   });
 });

@@ -106,7 +106,7 @@ export class Kassa {
     headers: Headers,
   ): Promise<WebhookEvent> {
     const body = typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody);
-    return this.gateway(gatewayId).parseWebhook(body, headers);
+    return await this.gateway(gatewayId).parseWebhook(body, headers);
   }
 
   private async initialize(gateway: Gateway, input: CreatePaymentInput): Promise<CreatePaymentResult> {
