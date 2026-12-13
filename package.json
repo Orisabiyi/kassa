@@ -1,7 +1,6 @@
 {
   "name": "kassa",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "One open TypeScript API for payment gateways in every market: let customers choose how to pay, redirect to the hosted checkout, and confirm payments safely. Runs on Node, Bun, Deno and edge runtimes.",
   "license": "MIT",
   "author": "Orisabiyi David",
@@ -56,12 +55,16 @@
     "test:watch": "vitest",
     "smoke": "node smoke/runtime-smoke.mjs",
     "sandbox": "pnpm build && node --env-file=.env smoke/sandbox.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
