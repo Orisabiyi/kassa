@@ -13,6 +13,8 @@ export type FakeMode = "ok" | "down" | "reject";
 export class FakeGateway implements Gateway {
   mode: FakeMode = "ok";
   calls: InitializeRequest[] = [];
+  /** What `verify` reports. */
+  verified: Pick<VerifyResult, "status" | "money"> = { status: "succeeded" };
 
   constructor(
     readonly id: string,
@@ -37,7 +39,7 @@ export class FakeGateway implements Gateway {
   }
 
   async verify(reference: string): Promise<VerifyResult> {
-    return { gateway: this.id, reference, status: "succeeded", raw: {} };
+    return { gateway: this.id, reference, ...this.verified, raw: {} };
   }
 
   async parseWebhook(): Promise<WebhookEvent> {

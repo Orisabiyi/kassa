@@ -1,4 +1,4 @@
-import { ValidationError } from "./errors";
+import { AmountMismatchError, ValidationError } from "./errors";
 import { type IdempotencyStore, MemoryIdempotencyStore } from "./idempotency";
 import type {
   CreatePaymentInput,
@@ -6,6 +6,7 @@ import type {
   Gateway,
   GatewayInfo,
   Headers,
+  Money,
   VerifyResult,
   WebhookEvent,
 } from "./types";
@@ -89,10 +90,24 @@ export class Kassa {
     return request;
   }
 
-  /** Check a payment's status with the gateway that created it. */
-  async verifyPayment(gatewayId: string, reference: string): Promise<VerifyResult> {
+  /**
+   * Check a payment's status with the gateway that created it.
+   *
+   * Pass `expected` (the order's amount) to make sure a successful payment was for that exact
+   * amount and currency: if it wasn't, this throws `AmountMismatchError` instead of returning.
+   */
+  async verifyPayment(
+    gatewayId: string,
+    reference: string,
+    options: { expected?: Money } = {},
+  ): Promise<VerifyResult> {
     if (!reference) throw new ValidationError("reference is required.");
-    return this.gateway(gatewayId).verify(reference);
+    const result = await this.gateway(gatewayId).verify(reference);
+    const { expected } = options;
+    if (expected && result.status === "succeeded" && !sameMoney(expected, result.money)) {
+      throw new AmountMismatchError(gatewayId, reference, expected, result.money);
+    }
+    return result;
   }
 
   /**
@@ -164,6 +179,14 @@ async function fingerprintOf(input: CreatePaymentInput): Promise<string> {
   );
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function sameMoney(expected: Money, actual: Money | undefined): boolean {
+  return (
+    actual !== undefined &&
+    actual.amount === expected.amount &&
+    actual.currency.toUpperCase() === expected.currency.toUpperCase()
+  );
 }
 
 function assertSameRequest(storedFingerprint: string, fingerprint: string, key: string): void {

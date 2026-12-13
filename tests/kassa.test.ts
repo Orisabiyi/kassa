@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { GatewayError, Kassa, ValidationError } from "../src";
+import { AmountMismatchError, GatewayError, Kassa, ValidationError } from "../src";
 import type { CreatePaymentInput } from "../src";
 import { FakeGateway } from "./fake-gateway";
 
@@ -72,6 +72,40 @@ describe("createPayment", () => {
   });
 });
 
+describe("verifyPayment", () => {
+  const expected = { amount: 500_000, currency: "NGN" };
+
+  it("verifies with the gateway that created the payment", async () => {
+    await expect(kassa.verifyPayment("stripe", "ref")).resolves.toMatchObject({ gateway: "stripe" });
+    await expect(kassa.verifyPayment("nope", "ref")).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("passes when the paid amount matches the expected amount", async () => {
+    paystack.verified = { status: "succeeded", money: { amount: 500_000, currency: "ngn" } };
+    await expect(kassa.verifyPayment("paystack", "ref", { expected })).resolves.toMatchObject({
+      status: "succeeded",
+    });
+  });
+
+  it.each([
+    ["a different amount", { amount: 100, currency: "NGN" }],
+    ["a different currency", { amount: 500_000, currency: "USD" }],
+    ["an unknown amount", undefined],
+  ])("throws when a successful payment was for %s", async (_, money) => {
+    paystack.verified = { status: "succeeded", money };
+    const error = await kassa.verifyPayment("paystack", "ref", { expected }).catch((e) => e);
+    expect(error).toBeInstanceOf(AmountMismatchError);
+    expect(error).toMatchObject({ gateway: "paystack", reference: "ref", expected, actual: money });
+  });
+
+  it("doesn't compare amounts for payments that haven't succeeded", async () => {
+    paystack.verified = { status: "pending", money: { amount: 1, currency: "NGN" } };
+    await expect(kassa.verifyPayment("paystack", "ref", { expected })).resolves.toMatchObject({
+      status: "pending",
+    });
+  });
+});
+
 describe("idempotency", () => {
   it("returns the same checkout for a repeated key without calling the gateway again", async () => {
     const input = payment();
@@ -138,10 +172,5 @@ describe("validation", () => {
 
   it("refuses duplicate gateway ids", () => {
     expect(() => new Kassa({ gateways: [paystack, new FakeGateway("paystack")] })).toThrow(ValidationError);
-  });
-
-  it("verifies with the named gateway", async () => {
-    await expect(kassa.verifyPayment("stripe", "ref")).resolves.toMatchObject({ gateway: "stripe" });
-    await expect(kassa.verifyPayment("nope", "ref")).rejects.toBeInstanceOf(ValidationError);
   });
 });
