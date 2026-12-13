@@ -162,6 +162,7 @@ describe("idempotency", () => {
     ["callbackUrl", { callbackUrl: "https://elsewhere.test" }],
     ["description", { description: "Something else" }],
     ["payment method", { paymentMethod: "ussd" }],
+    ["cancelUrl", { cancelUrl: "https://shop.test/cancelled" }],
   ])("rejects a key reused with a different %s", async (_, change) => {
     const input = payment({ metadata: { orderId: "1" }, callbackUrl: "https://shop.test", description: "Order #1" });
     await kassa.createPayment(input);

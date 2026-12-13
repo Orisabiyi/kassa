@@ -71,6 +71,11 @@ export interface CreatePaymentInput {
   customer: Customer;
   /** Where the gateway sends the customer after paying. Required by Stripe. */
   callbackUrl?: string;
+  /**
+   * Where the customer goes if they cancel the checkout. Adds a back or cancel button on
+   * Stripe; on Paystack, the cancel button goes here instead of to `callbackUrl`.
+   */
+  cancelUrl?: string;
   /** What the customer is paying for, shown on checkout pages that support it. */
   description?: string;
   metadata?: Record<string, string>;
@@ -115,6 +120,7 @@ export interface InitializeRequest {
   money: Money;
   customer: Customer;
   callbackUrl?: string;
+  cancelUrl?: string;
   description?: string;
   metadata?: Record<string, string>;
   /** Limit the checkout to this method. Always one of the adapter's `paymentMethods`. */

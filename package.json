@@ -55,6 +55,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "smoke": "node smoke/runtime-smoke.mjs",
+    "sandbox": "pnpm build && node --env-file=.env smoke/sandbox.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
