@@ -35,6 +35,7 @@
     "dist"
   ],
   "sideEffects": false,
+  "packageManager": "pnpm@10.6.5",
   "engines": {
     "node": ">=20"
   },
