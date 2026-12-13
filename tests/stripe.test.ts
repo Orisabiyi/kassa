@@ -87,6 +87,14 @@ describe("StripeGateway.initialize", () => {
     });
   });
 
+  it("adds a cancel URL only when one is given", async () => {
+    const fetch = mockFetch(200, session);
+    await gatewayWith(fetch).initialize({ ...request, cancelUrl: "https://shop.test/cancelled" });
+    await gatewayWith(fetch).initialize(request);
+    const cancel = fetch.mock.calls.map(([, init]) => new URLSearchParams(String(init?.body)).get("cancel_url"));
+    expect(cancel).toEqual(["https://shop.test/cancelled", null]);
+  });
+
   it("limits the checkout to the chosen payment method", async () => {
     const fetch = mockFetch(200, session);
     await gatewayWith(fetch).initialize({ ...request, paymentMethod: "card" });

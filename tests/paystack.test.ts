@@ -88,6 +88,19 @@ describe("PaystackGateway.initialize", () => {
     expect(channels).toEqual([["bank_transfer"], ["bank"], undefined]);
   });
 
+  it("sends the cancel URL as Paystack's cancel_action", async () => {
+    const fetch = mockFetch(200, {
+      status: true,
+      data: { authorization_url: "https://checkout.paystack.com/x1", reference: "ks-abc-paystack" },
+    });
+    const gateway = new PaystackGateway({ secretKey: SECRET, fetch });
+    await gateway.initialize({ ...request, cancelUrl: "https://shop.test/cancelled" });
+    await gateway.initialize(request);
+    const metadata = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).metadata);
+    expect(metadata[0]).toMatchObject({ cancel_action: "https://shop.test/cancelled" });
+    expect(metadata[1]).not.toHaveProperty("cancel_action");
+  });
+
   it("includes Paystack's own error message", async () => {
     const gateway = new PaystackGateway({ secretKey: SECRET, fetch: mockFetch(400, { message: "Invalid email" }) });
     const error = await gateway.initialize(request).catch((e) => e);

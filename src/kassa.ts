@@ -155,6 +155,7 @@ export class Kassa {
       money: input.money,
       customer: input.customer,
       callbackUrl: input.callbackUrl,
+      cancelUrl: input.cancelUrl,
       description: input.description,
       metadata: input.metadata,
       paymentMethod: input.paymentMethod,
@@ -190,7 +191,7 @@ function validate(input: CreatePaymentInput): CreatePaymentInput {
 }
 
 async function fingerprintOf(input: CreatePaymentInput): Promise<string> {
-  const { gateway, money, customer, callbackUrl, description, metadata, paymentMethod } = input;
+  const { gateway, money, customer, callbackUrl, cancelUrl, description, metadata, paymentMethod } = input;
   const sortedMetadata = Object.entries(metadata ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const data = new TextEncoder().encode(
     JSON.stringify([
@@ -202,6 +203,7 @@ async function fingerprintOf(input: CreatePaymentInput): Promise<string> {
       description ?? null,
       sortedMetadata,
       paymentMethod ?? null,
+      cancelUrl ?? null,
     ]),
   );
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));

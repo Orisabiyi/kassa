@@ -67,7 +67,12 @@ export class PaystackGateway implements Gateway {
           currency: request.money.currency,
           reference: request.reference,
           callback_url: request.callbackUrl,
-          metadata: { ...request.metadata, idempotency_key: request.idempotencyKey },
+          metadata: {
+            ...request.metadata,
+            idempotency_key: request.idempotencyKey,
+            // Paystack sends the customer here when they press cancel on the checkout.
+            ...(request.cancelUrl ? { cancel_action: request.cancelUrl } : {}),
+          },
           channels: request.paymentMethod ? [toChannel(request.paymentMethod)] : undefined,
         }),
       },
