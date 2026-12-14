@@ -149,7 +149,7 @@ One well-tested gateway per region before going deep in any one region.
 
 | Version | Scope | Done when |
 |---|---|---|
-| **0.1** | Core API, Paystack and Stripe hosted checkout, payment methods, Web Crypto, conformance suite, contributor guide and CI *(done)*; verify both adapters against real sandbox accounts and record fixtures; publish to npm | `pnpm add kassa` works and a real test payment completes on each gateway |
+| **0.1** | Core API, Paystack and Stripe hosted checkout, payment methods, Web Crypto, conformance suite, contributor guide and CI *(done)*; verify both adapters against real sandbox accounts and record fixtures; publish to npm | `pnpm add @kassa/core` works and a real test payment completes on each gateway |
 | **0.2** | One gateway per region (Flutterwave, Razorpay, Mercado Pago, Mollie); filter payment methods by customer country as well as currency | Each new adapter passes the conformance suite and a sandbox payment |
 | **0.3** | Refunds; webhook helpers for common frameworks (Next.js, Express, Hono) | Refunds work on every supported gateway |
 | **0.4** | Opt-in automatic fallback: try the next gateway offering the same method when one is down, with circuit breakers | A demo payment still goes through with one gateway switched off |

@@ -5,9 +5,9 @@ All notable changes to Kassa are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may include breaking
 changes; they are called out below.
 
-## [0.1.0] - 2026-12-13
+## [0.1.0] - 2026-12-14
 
-First public release.
+First public release, published to npm as `@kassa/core`.
 
 ### Added
 
