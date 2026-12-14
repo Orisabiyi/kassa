@@ -121,4 +121,5 @@ imperative, e.g. `feat: add Razorpay adapter`.
    ```
 3. The [release workflow](.github/workflows/release.yml) checks that the tag matches
    `package.json`, runs every check, publishes to npm with provenance and creates the GitHub
-   release from the changelog. It needs the `NPM_TOKEN` repository secret.
+   release from the changelog. npm trusts the workflow directly (trusted publishing), so no npm
+   token is stored in the repository.
