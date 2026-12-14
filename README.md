@@ -56,11 +56,11 @@ is a single class plus the shared test suite.
 ## Quick start
 
 ```bash
-pnpm add kassa
+pnpm add @kassajs/core
 ```
 
 ```ts
-import { Kassa, PaystackGateway, StripeGateway } from "kassa";
+import { Kassa, PaystackGateway, StripeGateway } from "@kassajs/core";
 
 export const kassa = new Kassa({
   gateways: [
@@ -149,7 +149,7 @@ resend webhooks until they get a 2xx, so skip event IDs you've already handled.
 
 ```ts
 // Next.js route handler: app/api/webhooks/[gateway]/route.ts
-import { WebhookSignatureError } from "kassa";
+import { WebhookSignatureError } from "@kassajs/core";
 
 export async function POST(req: Request, { params }: { params: Promise<{ gateway: string }> }) {
   const { gateway } = await params;
