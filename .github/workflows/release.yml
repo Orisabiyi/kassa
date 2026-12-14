@@ -1,7 +1,8 @@
 name: Release
 
 # Push a tag like v0.1.0 to publish that version to npm and create the GitHub release.
-# Needs a repository secret NPM_TOKEN (an npm automation or granular token with publish rights).
+# npm authenticates this workflow through trusted publishing (OIDC): no npm token is stored
+# anywhere. The trusted publisher on npmjs.com must name repo Orisabiyi/kassa and release.yml.
 
 on:
   push:
@@ -9,7 +10,7 @@ on:
 
 permissions:
   contents: write # create the GitHub release
-  id-token: write # npm provenance
+  id-token: write # trusted publishing to npm, and provenance
 
 jobs:
   publish:
@@ -19,7 +20,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24 # ships npm 11, which supports trusted publishing
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
@@ -37,10 +38,11 @@ jobs:
       - run: pnpm build
       - run: pnpm smoke
 
-      - name: Publish to npm
-        run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish to npm (trusted publishing)
+        run: |
+          npm install -g npm@^11.5.1 # trusted publishing needs npm 11.5.1 or newer
+          npm --version
+          npm publish --access public
 
       - name: Create the GitHub release from CHANGELOG.md
         env:
