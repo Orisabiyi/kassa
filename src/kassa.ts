@@ -13,12 +13,14 @@ import type {
   WebhookEvent,
 } from "./types";
 
+/**
+ * gateways: the gateways your platform offers, in the order `listGateways()` returns them.
+ * idempotencyStore: defaults to an in-memory store. Use a shared store (Redis, a database) in production.
+ * generateReference: generates Kassa's reference for each payment. Must only use letters, digits and `-`.
+ */
 export interface KassaOptions {
-  /** The gateways your platform offers, in the order `listGateways()` returns them. */
   gateways: Gateway[];
-  /** Defaults to an in-memory store. Use a shared store (Redis, a database) in production. */
   idempotencyStore?: IdempotencyStore;
-  /** Generates Kassa's reference for each payment. Must only use letters, digits and `-`. */
   generateReference?: () => string;
 }
 
@@ -30,6 +32,7 @@ export class Kassa {
 
   constructor(options: KassaOptions) {
     if (options.gateways.length === 0) throw new ValidationError("Provide at least one gateway.");
+
     this.store = options.idempotencyStore ?? new MemoryIdempotencyStore();
     this.generateReference =
       options.generateReference ?? (() => `ks-${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`);
@@ -38,6 +41,7 @@ export class Kassa {
       if (this.gateways.has(gateway.id)) {
         throw new ValidationError(`Gateway "${gateway.id}" is registered twice.`);
       }
+
       this.gateways.set(gateway.id, gateway);
     }
   }
@@ -49,6 +53,7 @@ export class Kassa {
   listGateways(options: { currency?: string; paymentMethod?: PaymentMethod } = {}): GatewayInfo[] {
     const currency = options.currency?.toUpperCase();
     const { paymentMethod } = options;
+
     return [...this.gateways.values()]
       .filter((gateway) => !currency || gateway.supportedCurrencies.includes(currency))
       .filter((gateway) => !paymentMethod || gateway.paymentMethods.includes(paymentMethod))
@@ -67,11 +72,13 @@ export class Kassa {
    */
   listPaymentMethods(options: { currency?: string } = {}): PaymentMethodOption[] {
     const byMethod = new Map<PaymentMethod, string[]>();
+
     for (const gateway of this.listGateways(options)) {
       for (const method of gateway.paymentMethods) {
         byMethod.set(method, [...(byMethod.get(method) ?? []), gateway.id]);
       }
     }
+
     return [...byMethod].map(([method, gateways]) => ({ method, gateways }));
   }
 
@@ -85,17 +92,21 @@ export class Kassa {
   async createPayment(input: CreatePaymentInput): Promise<CreatePaymentResult> {
     const normalized = validate(input);
     const gateway = this.gateway(normalized.gateway);
+
     if (!gateway.supportedCurrencies.includes(normalized.money.currency)) {
       throw new ValidationError(`Gateway "${gateway.id}" does not support ${normalized.money.currency}.`);
     }
+
     if (normalized.paymentMethod !== undefined && !gateway.paymentMethods.includes(normalized.paymentMethod)) {
       throw new ValidationError(
         `Gateway "${gateway.id}" does not offer the payment method "${normalized.paymentMethod}".`,
       );
     }
+
     const fingerprint = await fingerprintOf(normalized);
 
     const stored = await this.store.get(normalized.idempotencyKey);
+
     if (stored) {
       assertSameRequest(stored.fingerprint, fingerprint, normalized.idempotencyKey);
       return stored.result;
@@ -112,6 +123,7 @@ export class Kassa {
       })
       .finally(() => this.inFlight.delete(normalized.idempotencyKey));
     this.inFlight.set(normalized.idempotencyKey, request);
+
     return request;
   }
 
@@ -127,11 +139,14 @@ export class Kassa {
     options: { expected?: Money } = {},
   ): Promise<VerifyResult> {
     if (!reference) throw new ValidationError("reference is required.");
+
     const result = await this.gateway(gatewayId).verify(reference);
     const { expected } = options;
+
     if (expected && result.status === "succeeded" && !sameMoney(expected, result.money)) {
       throw new AmountMismatchError(gatewayId, reference, expected, result.money);
     }
+
     return result;
   }
 
@@ -145,6 +160,7 @@ export class Kassa {
     headers: Headers,
   ): Promise<WebhookEvent> {
     const body = typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody);
+
     return await this.gateway(gatewayId).parseWebhook(body, headers);
   }
 
@@ -160,39 +176,48 @@ export class Kassa {
       metadata: input.metadata,
       paymentMethod: input.paymentMethod,
     });
+
     return { gateway: gateway.id, reference: response.reference, checkout: response.checkout };
   }
 
   private gateway(id: string): Gateway {
     const gateway = this.gateways.get(id);
     if (!gateway) throw new ValidationError(`Unknown gateway "${id}".`);
+
     return gateway;
   }
 }
 
 function validate(input: CreatePaymentInput): CreatePaymentInput {
   if (!input.idempotencyKey?.trim()) throw new ValidationError("idempotencyKey is required.");
+
   if (!input.gateway) {
     throw new ValidationError("gateway is required: pass the ID of the gateway the customer chose.");
   }
+
   const { amount, currency } = input.money ?? {};
+
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new ValidationError(
       "money.amount must be a positive whole number in minor units (e.g. kobo or cents), not a decimal.",
     );
   }
+
   if (typeof currency !== "string" || !/^[A-Za-z]{3}$/.test(currency)) {
     throw new ValidationError("money.currency must be a 3-letter ISO code, e.g. NGN.");
   }
+
   if (!input.customer?.email?.includes("@")) {
     throw new ValidationError("customer.email must be a valid email address.");
   }
+
   return { ...input, money: { amount, currency: currency.toUpperCase() } };
 }
 
 async function fingerprintOf(input: CreatePaymentInput): Promise<string> {
   const { gateway, money, customer, callbackUrl, cancelUrl, description, metadata, paymentMethod } = input;
   const sortedMetadata = Object.entries(metadata ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
   const data = new TextEncoder().encode(
     JSON.stringify([
       gateway,
@@ -207,6 +232,7 @@ async function fingerprintOf(input: CreatePaymentInput): Promise<string> {
     ]),
   );
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 

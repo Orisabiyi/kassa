@@ -32,21 +32,25 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
   async get(key: string): Promise<StoredPayment | undefined> {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
+
     if (entry.expiresAt <= this.now()) {
       this.entries.delete(key);
       return undefined;
     }
+
     return entry.value;
   }
 
   async set(key: string, value: StoredPayment): Promise<void> {
     const now = this.now();
+
     // Entries are kept in insertion order and share one TTL, so the oldest are at the front:
     // drop expired ones from there, so keys that are never read again don't pile up.
     for (const [oldKey, entry] of this.entries) {
       if (entry.expiresAt > now) break;
       this.entries.delete(oldKey);
     }
+
     this.entries.delete(key); // Re-insert at the back so the order stays sorted by expiry.
     this.entries.set(key, { value, expiresAt: now + this.ttlMs });
   }

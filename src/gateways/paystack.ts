@@ -13,13 +13,11 @@ import type {
 } from "../types";
 
 export interface PaystackOptions {
-  /** Secret key (sk_test_… or sk_live_…). Also used to verify webhooks. */
+  /** Also used to verify webhook signatures: Paystack signs them with your secret key. */
   secretKey: string;
-  /** Name to show customers. Default "Paystack". */
   displayName?: string;
   /** Ways to pay on your Paystack checkout. Defaults to the main channels Paystack offers. */
   paymentMethods?: PaymentMethod[];
-  /** Override the currencies this account can charge. */
   supportedCurrencies?: string[];
   baseUrl?: string;
   timeoutMs?: number;
@@ -47,6 +45,7 @@ export class PaystackGateway implements Gateway {
 
   constructor(private readonly options: PaystackOptions) {
     if (!options.secretKey) throw new Error("PaystackGateway: secretKey is required.");
+
     this.displayName = options.displayName ?? "Paystack";
     this.supportedCurrencies = options.supportedCurrencies ?? ["NGN", "GHS", "ZAR", "KES", "USD"];
     this.paymentMethods = options.paymentMethods ?? ["card", "bank_transfer", "bank_account", "ussd", "mobile_money", "qr"];
@@ -81,6 +80,7 @@ export class PaystackGateway implements Gateway {
 
     const url = body.data?.authorization_url;
     if (!url) throw new GatewayError("paystack: response had no authorization_url", this.id, true);
+
     return {
       reference: body.data?.reference ?? request.reference,
       checkout: { type: "redirect", url },
@@ -98,6 +98,7 @@ export class PaystackGateway implements Gateway {
 
     const tx = body.data;
     if (!tx) throw new GatewayError("paystack: response had no transaction data", this.id, true);
+
     return {
       gateway: this.id,
       reference,
@@ -110,6 +111,7 @@ export class PaystackGateway implements Gateway {
   async parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent> {
     const signature = getHeader(headers, "x-paystack-signature");
     if (!signature) throw new WebhookSignatureError("paystack: missing x-paystack-signature", this.id);
+
     if (!(await verifyHmacHex("SHA-512", this.options.secretKey, rawBody, [signature]))) {
       throw new WebhookSignatureError("paystack: invalid webhook signature", this.id);
     }
@@ -119,6 +121,7 @@ export class PaystackGateway implements Gateway {
       data?: Partial<PaystackTransaction> & { id?: number | string };
     };
     const data = event.data ?? {};
+
     return {
       // Paystack events have no ID of their own; the event name plus the transaction ID is unique.
       id: event.event && data.id !== undefined ? `${event.event}:${data.id}` : undefined,
@@ -149,6 +152,7 @@ function toChannel(method: PaymentMethod): string {
 function mapStatus(status: string): PaymentStatus {
   if (status === "success") return "succeeded";
   if (status === "failed" || status === "reversed") return "failed";
+
   // "abandoned", "ongoing", "pending", "processing", "queued": the customer may still pay.
   return "pending";
 }

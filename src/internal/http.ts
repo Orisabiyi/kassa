@@ -18,6 +18,7 @@ export async function requestJson(
   { fetch: fetchImpl, timeoutMs }: HttpOptions,
 ): Promise<unknown> {
   let response: Response;
+
   try {
     response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
@@ -30,6 +31,7 @@ export async function requestJson(
 
   const text = await response.text();
   let body: unknown;
+
   try {
     body = text ? JSON.parse(text) : {};
   } catch {
@@ -45,6 +47,7 @@ export async function requestJson(
       response.status,
     );
   }
+
   return body;
 }
 
@@ -54,5 +57,6 @@ function errorMessage(body: unknown): string {
     if (typeof b.message === "string") return b.message;
     if (typeof b.error?.message === "string") return b.error.message;
   }
+
   return "request failed";
 }
