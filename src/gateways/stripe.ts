@@ -13,18 +13,14 @@ import type {
 } from "../types";
 
 export interface StripeOptions {
-  /** Secret key (sk_test_… or sk_live_…). */
   secretKey: string;
-  /** Webhook endpoint signing secret (whsec_…). */
   webhookSecret: string;
-  /** Name to show customers. Default "Stripe". */
   displayName?: string;
   /**
    * Ways to pay on your Stripe checkout, as Stripe payment method types ("card", "link",
    * "sepa_debit", "ideal", …). Default ["card"]; list the others you've enabled in Stripe.
    */
   paymentMethods?: PaymentMethod[];
-  /** Override the currencies this account can charge. */
   supportedCurrencies?: string[];
   /** Reject webhooks signed more than this long ago, to stop replays. Default 300s. */
   webhookToleranceSeconds?: number;
@@ -38,10 +34,8 @@ export interface StripeOptions {
 interface CheckoutSession {
   id: string;
   url: string | null;
-  /** "open", "complete" or "expired". */
-  status: string;
-  /** "paid", "unpaid" or "no_payment_required". */
-  payment_status: string;
+  status: string; // "open", "complete" or "expired"
+  payment_status: string; // "paid", "unpaid" or "no_payment_required"
   amount_total: number | null;
   currency: string | null;
 }
@@ -62,6 +56,7 @@ export class StripeGateway implements Gateway {
   constructor(private readonly options: StripeOptions) {
     if (!options.secretKey) throw new Error("StripeGateway: secretKey is required.");
     if (!options.webhookSecret) throw new Error("StripeGateway: webhookSecret is required.");
+
     this.displayName = options.displayName ?? "Stripe";
     this.supportedCurrencies = options.supportedCurrencies ?? ["USD", "EUR", "GBP", "CAD", "AUD"];
     this.paymentMethods = options.paymentMethods ?? ["card"];
@@ -74,6 +69,7 @@ export class StripeGateway implements Gateway {
     if (!request.callbackUrl) {
       throw new ValidationError("stripe: callbackUrl is required; Stripe sends the customer there after paying.");
     }
+
     const form = new URLSearchParams({
       mode: "payment",
       success_url: request.callbackUrl,
@@ -85,9 +81,11 @@ export class StripeGateway implements Gateway {
     });
     if (request.cancelUrl) form.set("cancel_url", request.cancelUrl);
     if (request.paymentMethod) form.set("payment_method_types[0]", request.paymentMethod);
+
     for (const [key, value] of Object.entries(request.metadata ?? {})) {
       form.set(`metadata[${key}]`, value);
     }
+
     // Set last so caller metadata can't overwrite it. Everything in this body must stay the same
     // across retries of one idempotency key: Stripe rejects a reused Idempotency-Key whose
     // parameters changed, which is why Kassa's random per-call reference isn't sent.
@@ -112,6 +110,7 @@ export class StripeGateway implements Gateway {
     if (!session.id || !session.url) {
       throw new GatewayError("stripe: response had no checkout session", this.id, true);
     }
+
     return { reference: session.id, checkout: { type: "redirect", url: session.url }, raw: session };
   }
 
@@ -126,6 +125,7 @@ export class StripeGateway implements Gateway {
     if (typeof session.status !== "string" || typeof session.payment_status !== "string") {
       throw new GatewayError("stripe: response had no checkout session", this.id, true);
     }
+
     return {
       gateway: this.id,
       reference,
@@ -142,11 +142,13 @@ export class StripeGateway implements Gateway {
     // Format: t=<unix seconds>,v1=<hex>[,v1=<hex>…]
     let timestamp: string | undefined;
     const signatures: string[] = [];
+
     for (const part of header.split(",")) {
       const [key, value] = part.split("=", 2).map((s) => s.trim());
       if (key === "t") timestamp = value;
       if (key === "v1" && value) signatures.push(value);
     }
+
     if (!timestamp || signatures.length === 0) {
       throw new WebhookSignatureError("stripe: malformed Stripe-Signature", this.id);
     }
@@ -155,6 +157,7 @@ export class StripeGateway implements Gateway {
     if (!(await verifyHmacHex("SHA-256", this.options.webhookSecret, signedPayload, signatures))) {
       throw new WebhookSignatureError("stripe: invalid webhook signature", this.id);
     }
+
     const ageSeconds = Math.abs(this.now() / 1000 - Number(timestamp));
     if (!Number.isFinite(ageSeconds) || ageSeconds > (this.options.webhookToleranceSeconds ?? 300)) {
       throw new WebhookSignatureError("stripe: webhook timestamp outside tolerance", this.id);
@@ -166,6 +169,7 @@ export class StripeGateway implements Gateway {
       data?: { object?: Partial<CheckoutSession> };
     };
     const session = event.data?.object ?? {};
+
     return {
       id: event.id,
       gateway: this.id,
@@ -184,6 +188,7 @@ export class StripeGateway implements Gateway {
 function mapStatus(status: string, paymentStatus: string): PaymentStatus {
   if (paymentStatus === "paid") return "succeeded";
   if (status === "expired") return "failed";
+
   // "open" (not paid yet), or "complete" but "unpaid" (a delayed method like a bank debit).
   return "pending";
 }

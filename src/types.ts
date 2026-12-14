@@ -41,7 +41,6 @@ export type Headers = Record<string, string | string[] | undefined>;
 /** A registered gateway, as you'd show it to a customer choosing how to pay. */
 export interface GatewayInfo {
   id: string;
-  /** Name to show customers, e.g. "Paystack". */
   displayName: string;
   supportedCurrencies: string[];
   paymentMethods: PaymentMethod[];
@@ -143,11 +142,9 @@ export interface InitializeResponse {
 export interface Gateway {
   /** Short lower-case ID, e.g. "paystack". */
   readonly id: string;
-  /** Name to show customers, e.g. "Paystack". */
   readonly displayName: string;
   /** Upper-case ISO currency codes this gateway can charge. */
   readonly supportedCurrencies: readonly string[];
-  /** Ways to pay on this gateway's checkout. */
   readonly paymentMethods: readonly PaymentMethod[];
   initialize(request: InitializeRequest): Promise<InitializeResponse>;
   verify(reference: string): Promise<VerifyResult>;
