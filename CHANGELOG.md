@@ -7,7 +7,7 @@ changes; they are called out below.
 
 ## [0.1.0] - 2026-12-14
 
-First public release, published to npm as `@kassa/core`.
+First public release, published to npm as `@kassajs/core`.
 
 ### Added
 
