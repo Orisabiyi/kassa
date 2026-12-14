@@ -153,7 +153,7 @@ One well-tested gateway per region before going deep in any one region.
 | **0.2** | One gateway per region (Flutterwave, Razorpay, Mercado Pago, Mollie); filter payment methods by customer country as well as currency | Each new adapter passes the conformance suite and a sandbox payment |
 | **0.3** | Refunds; webhook helpers for common frameworks (Next.js, Express, Hono) | Refunds work on every supported gateway |
 | **0.4** | Opt-in automatic fallback: try the next gateway offering the same method when one is down, with circuit breakers | A demo payment still goes through with one gateway switched off |
-| **1.0** | Stable adapter contract; adapters as separate packages (`@kassa/stripe`, …); docs site | No breaking changes planned to the contract |
+| **1.0** | Stable adapter contract; adapters as separate packages (`@kassajs/stripe`, …); docs site | No breaking changes planned to the contract |
 
 ## 8. Testing strategy
 
