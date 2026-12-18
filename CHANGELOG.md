@@ -11,7 +11,8 @@ changes; they are called out below.
 
 - **Bachs** gateway (`BachsGateway`): Bachs Checkout Sessions, with cards, NGN bank transfer and
   mobile money in GHS, KES, TZS, UGX, RWF, XAF, XOF, MWK and ZMW. Webhooks are checked against
-  `X-Bachs-Signature-V2` (or the V1 headers) with a 300s replay window.
+  `X-Bachs-Signature-V2` (or the V1 headers) with a 300s replay window. Verified in the Bachs
+  sandbox with real card payments and real webhook deliveries.
 
 ## [0.1.0] - 2026-12-14
 

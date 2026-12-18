@@ -26,7 +26,7 @@ if (env.STRIPE_SECRET_KEY) {
   gateways.push(new StripeGateway({ secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET ?? "unused" }));
 }
 if (env.BACHS_SECRET_KEY) {
-  gateways.push(new BachsGateway({ secretKey: env.BACHS_SECRET_KEY, webhookSecret: env.BACHS_WEBHOOK_SECRET ?? "unused" }));
+  gateways.push(new BachsGateway({ secretKey: env.BACHS_SECRET_KEY, webhookSecret: env.BACHS_WEBHOOK_SECRET || "unused" }));
 }
 if (gateways.length === 0) {
   console.error("No test keys found. Copy .env.example to .env and fill in sk_test_ keys.");
