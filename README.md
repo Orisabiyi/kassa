@@ -43,6 +43,7 @@ shows the payment options and follows the checkout URL your server returns.
 |---|---|---|
 | [Paystack](https://paystack.com) | Nigeria, Ghana, South Africa, Kenya | ✅ Supported |
 | [Stripe](https://stripe.com) | Global | ✅ Supported (Stripe Checkout) |
+| [Bachs](https://bachs.io) | Nigeria, Ghana, Kenya and mobile money across Africa; cards in USD, GBP, EUR, CAD, AUD | ✅ Supported (Bachs Checkout) |
 | Flutterwave | Africa | 🙋 Wanted |
 | Razorpay | India | 🙋 Wanted |
 | Mercado Pago | Latin America | 🙋 Wanted |

@@ -138,6 +138,7 @@ One well-tested gateway per region before going deep in any one region.
 |---|---|---|
 | Africa | Paystack | ✅ Supported |
 | Global | Stripe | ✅ Supported |
+| Africa | Bachs | ✅ Supported |
 | Africa | Flutterwave | Next |
 | India | Razorpay | Wanted |
 | Latin America | Mercado Pago | Wanted |
