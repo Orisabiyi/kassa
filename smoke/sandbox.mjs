@@ -1,12 +1,12 @@
-// Sandbox check: runs the built package against the real Paystack and Stripe test APIs.
+// Sandbox check: runs the built package against the real Paystack, Stripe and Bachs test APIs.
 // Reads test keys from .env (never committed):
 //
 //   pnpm build && node --env-file=.env smoke/sandbox.mjs
 //
 // It creates real (test-mode) hosted checkouts and verifies them. Nothing is charged:
-// sk_test_ keys only. A gateway whose key is missing is skipped.
+// sk_test_ and sk_sandbox_ keys only. A gateway whose key is missing is skipped.
 
-import { Kassa, PaystackGateway, StripeGateway } from "../dist/index.js";
+import { BachsGateway, Kassa, PaystackGateway, StripeGateway } from "../dist/index.js";
 
 const env = globalThis.process?.env ?? {};
 for (const name of ["PAYSTACK_SECRET_KEY", "STRIPE_SECRET_KEY"]) {
@@ -15,11 +15,18 @@ for (const name of ["PAYSTACK_SECRET_KEY", "STRIPE_SECRET_KEY"]) {
     globalThis.process.exit(1);
   }
 }
+if (env.BACHS_SECRET_KEY && !env.BACHS_SECRET_KEY.startsWith("sk_sandbox_")) {
+  console.error("BACHS_SECRET_KEY is not a sandbox key (sk_sandbox_...). Refusing to run against live mode.");
+  globalThis.process.exit(1);
+}
 
 const gateways = [];
 if (env.PAYSTACK_SECRET_KEY) gateways.push(new PaystackGateway({ secretKey: env.PAYSTACK_SECRET_KEY }));
 if (env.STRIPE_SECRET_KEY) {
   gateways.push(new StripeGateway({ secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET ?? "unused" }));
+}
+if (env.BACHS_SECRET_KEY) {
+  gateways.push(new BachsGateway({ secretKey: env.BACHS_SECRET_KEY, webhookSecret: env.BACHS_WEBHOOK_SECRET ?? "unused" }));
 }
 if (gateways.length === 0) {
   console.error("No test keys found. Copy .env.example to .env and fill in sk_test_ keys.");
@@ -44,6 +51,8 @@ const cases = [
   { gateway: "paystack", money: { amount: 500000, currency: "NGN" }, paymentMethod: "card" },
   { gateway: "paystack", money: { amount: 500000, currency: "NGN" }, paymentMethod: "bank_transfer" },
   { gateway: "stripe", money: { amount: 2500, currency: "USD" }, paymentMethod: "card" },
+  { gateway: "bachs", money: { amount: 500000, currency: "NGN" }, paymentMethod: "bank_transfer" },
+  { gateway: "bachs", money: { amount: 2500, currency: "USD" }, paymentMethod: "card" },
 ];
 
 for (const c of cases) {

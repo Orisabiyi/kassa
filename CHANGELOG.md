@@ -5,6 +5,14 @@ All notable changes to Kassa are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may include breaking
 changes; they are called out below.
 
+## [Unreleased]
+
+### Added
+
+- **Bachs** gateway (`BachsGateway`): Bachs Checkout Sessions, with cards, NGN bank transfer and
+  mobile money in GHS, KES, TZS, UGX, RWF, XAF, XOF, MWK and ZMW. Webhooks are checked against
+  `X-Bachs-Signature-V2` (or the V1 headers) with a 300s replay window.
+
 ## [0.1.0] - 2026-12-14
 
 First public release, published to npm as `@kassajs/core`.

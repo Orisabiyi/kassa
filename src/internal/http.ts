@@ -53,8 +53,9 @@ export async function requestJson(
 
 function errorMessage(body: unknown): string {
   if (body && typeof body === "object") {
-    const b = body as { message?: unknown; error?: { message?: unknown } };
+    const b = body as { message?: unknown; detail?: unknown; error?: { message?: unknown } };
     if (typeof b.message === "string") return b.message;
+    if (typeof b.detail === "string") return b.detail;
     if (typeof b.error?.message === "string") return b.error.message;
   }
 
