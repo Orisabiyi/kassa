@@ -5,7 +5,7 @@ All notable changes to Kassa are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may include breaking
 changes; they are called out below.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-18
 
 ### Added
 
@@ -13,6 +13,11 @@ changes; they are called out below.
   mobile money in GHS, KES, TZS, UGX, RWF, XAF, XOF, MWK and ZMW. Webhooks are checked against
   `X-Bachs-Signature-V2` (or the V1 headers) with a 300s replay window. Verified in the Bachs
   sandbox with real card payments and real webhook deliveries.
+
+### Changed
+
+- `GatewayError` messages now include the gateway's `detail` field when it sends one, so Bachs's
+  own error text shows up instead of "request failed".
 
 ## [0.1.0] - 2026-12-14
 
@@ -42,4 +47,5 @@ First public release, published to npm as `@kassajs/core`.
 - A shared conformance test suite every gateway adapter must pass, and a contributor guide
   for adding a gateway.
 
+[0.2.0]: https://github.com/Orisabiyi/kassa/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Orisabiyi/kassa/releases/tag/v0.1.0

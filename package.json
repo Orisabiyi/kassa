@@ -1,6 +1,6 @@
 {
   "name": "@kassajs/core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One open TypeScript API for payment gateways in every market: let customers choose how to pay, redirect to the hosted checkout, and confirm payments safely. Runs on Node, Bun, Deno and edge runtimes.",
   "license": "MIT",
   "author": "Orisabiyi David",
