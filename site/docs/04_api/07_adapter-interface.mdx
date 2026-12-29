@@ -1,0 +1,93 @@
+---
+title: Adapter interface
+description: The Gateway contract that every adapter implements, and the rules behind it.
+---
+
+An adapter is one class that implements `Gateway`. The contract is small on purpose, and
+`tests/conformance.ts` is its executable specification.
+
+```ts
+interface Gateway {
+  readonly id: string;
+  readonly displayName: string;
+  readonly supportedCurrencies: readonly string[];
+  readonly paymentMethods: readonly PaymentMethod[];
+  initialize(request: InitializeRequest): Promise<InitializeResponse>;
+  verify(reference: string): Promise<VerifyResult>;
+  parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent>;
+}
+```
+
+## Fields
+
+| Field | Rules |
+| --- | --- |
+| `id` | Short, lower-case, stable. Users pass it to `createPayment`. Match `/^[a-z0-9-]+$/`. |
+| `displayName` | What customers see, e.g. `"Paystack"`. Let users override it. |
+| `supportedCurrencies` | Upper-case ISO codes. Used by both listing methods and by `createPayment`. |
+| `paymentMethods` | The methods your checkout offers by default. Let users override it. |
+
+## initialize
+
+Creates a checkout on the gateway's hosted page.
+
+```ts
+async initialize(request: InitializeRequest): Promise<InitializeResponse>;
+```
+
+- Return `{ reference, checkout: { type: "redirect", url }, raw }`.
+- Make HTTP calls with `requestJson` from `src/internal/http.ts`. It turns failures into
+  `GatewayError` and marks network errors, timeouts, 5xx and 429 as retryable.
+- If the response lacks the checkout URL, throw a retryable `GatewayError`, not a `TypeError`.
+- Forward `request.idempotencyKey` when the gateway supports idempotency keys, and keep the body
+  identical for the same key.
+- If `request.paymentMethod` is set, limit the checkout to that method.
+- Amounts arrive in minor units. Convert only when the gateway needs another format.
+
+## verify
+
+Looks up one payment and maps the status.
+
+```ts
+async verify(reference: string): Promise<VerifyResult>;
+```
+
+- Map to `"succeeded"` only when the money was collected.
+- Map to `"failed"` only when the payment cannot succeed.
+- Everything else is `"pending"`, including delayed methods and retryable attempts.
+- Return `money` in minor units with an upper-case currency, when the gateway reports it.
+
+## parseWebhook
+
+Verifies the signature and normalises the event.
+
+```ts
+async parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent>;
+```
+
+- Check the signature over the raw body before parsing anything. Use `verifyHmacHex` from
+  `src/internal/crypto.ts`, or another constant-time check.
+- Throw `WebhookSignatureError` for a missing, invalid or stale signature.
+- Reject stale timestamps when the gateway signs them.
+- Return `payment.succeeded` only for a real successful payment. Return `payment.failed` only when
+  the payment cannot be retried at that checkout.
+- Return `unknown` for events you do not act on. Callers answer with 2xx.
+- Set `id` when you can build a stable event identifier.
+
+## Test hooks
+
+Adapters accept `baseUrl`, `timeoutMs`, an injectable `fetch`, and `now` when they check
+timestamps. The conformance suite uses them to run without the network.
+
+## Adding one
+
+[CONTRIBUTING.md](https://github.com/Orisabiyi/kassa/blob/main/CONTRIBUTING.md#adding-a-gateway)
+walks through the file, the tests and the exports. Every adapter must pass
+`describeGatewayConformance`, which checks:
+
+- the adapter describes itself
+- one request creates a hosted checkout
+- failures are classified as retryable or not
+- secrets never appear in error messages
+- verify responses map to the right status
+- webhooks reject bad signatures and accept good ones

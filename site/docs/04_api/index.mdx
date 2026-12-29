@@ -1,0 +1,90 @@
+---
+title: API reference
+description: Every export from @kassajs/core, with signatures and returned shapes.
+---
+
+`@kassajs/core` exports one class, three gateway adapters, the error classes and the types that make
+up the public contract.
+
+## What you import
+
+```ts
+import {
+  // Core
+  Kassa,
+  MemoryIdempotencyStore,
+
+  // Gateways
+  PaystackGateway,
+  StripeGateway,
+  BachsGateway,
+
+  // Errors
+  KassaError,
+  ValidationError,
+  GatewayError,
+  AmountMismatchError,
+  WebhookSignatureError,
+} from "@kassajs/core";
+
+import type {
+  KassaOptions,
+  IdempotencyStore,
+  StoredPayment,
+  Gateway,
+  Money,
+  Currency,
+  PaymentMethod,
+  Customer,
+  Checkout,
+  PaymentStatus,
+  Headers,
+  GatewayInfo,
+  PaymentMethodOption,
+  CreatePaymentInput,
+  CreatePaymentResult,
+  VerifyResult,
+  WebhookEvent,
+  InitializeRequest,
+  InitializeResponse,
+  PaystackOptions,
+  StripeOptions,
+  BachsOptions,
+} from "@kassajs/core";
+```
+
+## Pages
+
+| Page | Covers |
+| --- | --- |
+| [Kassa](/docs/api/kassa) | Constructor, options, `listGateways`, `listPaymentMethods` |
+| [createPayment](/docs/api/create-payment) | Input fields, result, validation |
+| [verifyPayment](/docs/api/verify-payment) | Status, amount check, result |
+| [handleWebhook](/docs/api/handle-webhook) | Raw body, event shape, signature errors |
+| [Types](/docs/api/types) | Every type in the public contract |
+| [Errors](/docs/api/errors) | Error classes and their fields |
+| [Adapter interface](/docs/api/adapter-interface) | The `Gateway` contract for new adapters |
+| [Idempotency store](/docs/api/idempotency-store) | `IdempotencyStore`, `StoredPayment`, `MemoryIdempotencyStore` |
+
+## Shape of the public API
+
+```ts
+class Kassa {
+  constructor(options: KassaOptions);
+  listGateways(options?: { currency?: string; paymentMethod?: PaymentMethod }): GatewayInfo[];
+  listPaymentMethods(options?: { currency?: string }): PaymentMethodOption[];
+  createPayment(input: CreatePaymentInput): Promise<CreatePaymentResult>;
+  verifyPayment(
+    gatewayId: string,
+    reference: string,
+    options?: { expected?: Money },
+  ): Promise<VerifyResult>;
+  handleWebhook(
+    gatewayId: string,
+    rawBody: string | Uint8Array,
+    headers: Headers,
+  ): Promise<WebhookEvent>;
+}
+```
+
+Only `createPayment`, `verifyPayment` and `handleWebhook` touch the network.

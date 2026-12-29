@@ -1,0 +1,129 @@
+---
+title: Webhooks
+description: Receive raw bodies, check signatures, deduplicate events and fulfil orders.
+---
+
+Webhooks tell you that a payment succeeded even when the customer closes the tab. Use them as the
+source of truth. Use [verifyPayment](/docs/guides/verify-a-payment) as the second check when the
+customer returns.
+
+## The handler
+
+```ts title="app/api/webhooks/[gateway]/route.ts"
+import { NextResponse } from "next/server";
+import { WebhookSignatureError } from "@kassajs/core";
+import { kassa } from "@/lib/kassa";
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ gateway: string }> },
+) {
+  const { gateway } = await params;
+
+  try {
+    const event = await kassa.handleWebhook(
+      gateway,
+      await request.text(), // the raw body, not parsed JSON
+      Object.fromEntries(request.headers),
+    );
+
+    if (event.id && (await alreadyHandled(event.id))) {
+      return new NextResponse("ok");
+    }
+
+    if (event.type === "payment.succeeded" && event.reference) {
+      await markOrderPaidByReference(event.gateway, event.reference, event.money);
+    }
+
+    if (event.id) await rememberEvent(event.id);
+    return new NextResponse("ok");
+  } catch (error) {
+    if (error instanceof WebhookSignatureError) {
+      return new NextResponse("bad signature", { status: 400 });
+    }
+    throw error;
+  }
+}
+```
+
+<Callout type="warning" title="Always pass the raw body">
+A parsed and re-serialised body changes whitespace and key order, so the signature no longer
+matches. In Next.js use `await request.text()`. In Express use `express.raw({ type: "application/json" })`
+on that route. Never put a JSON body parser in front of the webhook route.
+</Callout>
+
+## The event
+
+```ts
+{
+  id: "evt_1P...",                    // may be undefined on gateways without event IDs
+  gateway: "stripe",
+  type: "payment.succeeded",          // "payment.succeeded" | "payment.failed" | "unknown"
+  reference: "cs_test_a1...",         // match it to the order
+  money: { amount: 2500, currency: "USD" },
+  raw: { /* the gateway's event */ },
+}
+```
+
+`type: "unknown"` means the event is real and verified, but it is not a payment result you should
+act on. Ignore it with a 2xx response.
+
+## Deduplicate
+
+Gateways resend until they get a 2xx. They can also deliver the same event twice after a timeout.
+Record `event.id` and skip repeats. Paystack has no event ID of its own, so the adapter builds one
+from the event name and the transaction ID, for example `charge.success:302961`.
+
+```ts
+async function alreadyHandled(id: string): Promise<boolean> {
+  const seen = await db.webhookEvents.findUnique({ where: { id } });
+  return Boolean(seen);
+}
+```
+
+## Respond quickly
+
+Return 2xx as soon as the signature is valid and the event is stored. Do the slow work (email,
+inventory, invoices) after the response, from a queue. A timeout looks like a failure to the
+gateway, which then resends.
+
+## Per gateway setup
+
+### Paystack
+
+- Signature: HMAC-SHA512 of the raw body with your **secret key**, in `x-paystack-signature`.
+- Event used: `charge.success`.
+- Set the webhook URL in the Paystack dashboard. Paystack sends every event type to one URL.
+- Events carry no ID, so Kassa uses `{event}:{transaction id}`.
+
+### Stripe
+
+Send these events to your endpoint:
+
+- `checkout.session.completed`
+- `checkout.session.async_payment_succeeded`
+- `checkout.session.async_payment_failed`
+- `checkout.session.expired`
+
+- Signature: HMAC-SHA256 of `"{timestamp}.{raw body}"` with the endpoint's signing secret, in
+  `Stripe-Signature`.
+- Replay protection: timestamps older or newer than 300 seconds are rejected. Change the window
+  with `webhookToleranceSeconds`.
+- `checkout.session.completed` with `payment_status: "unpaid"` is an `unknown` event. The result
+  arrives later as one of the async events.
+
+### Bachs
+
+- Signature: prefer `X-Bachs-Signature-V2`, which carries `t=<unix seconds>,v1=<hex>`. Kassa also
+  accepts `X-Bachs-Signature` with `X-Bachs-Timestamp`.
+- Signature input: `"{timestamp}.{raw body}"`, HMAC-SHA256 with the webhook signing secret.
+- Replay protection: 300 seconds by default.
+- Events: `collection.succeeded` becomes `payment.succeeded` only when the status is `SUCCEEDED`,
+  `ACCEPTED` or `OVERPAID`. `checkout.expired` becomes `payment.failed`. `collection.failed` is
+  `unknown`, because the checkout stays open for another attempt.
+
+## Local testing
+
+Forward webhooks to your machine with the gateway's CLI or a tunnel, and use the signing secret for
+that endpoint. Test both a valid signature and a bad one. A handler that accepts a bad signature is
+worse than no handler.

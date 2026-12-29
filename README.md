@@ -10,6 +10,10 @@ Paystack in Lagos or Stripe in London.
 > ⚠️ **Pre-release (0.x).** The API may change. Test thoroughly with sandbox keys before
 > handling real money.
 
+**Docs:** the documentation site lives in [`site/`](site). The
+[docs workflow](.github/workflows/docs.yml) builds it and deploys it to GitHub Pages. It is not
+part of the SDK package or the SDK build.
+
 ## Why Kassa
 
 Customers trust the way they already pay. In Nigeria that's a bank transfer or USSD through
@@ -203,7 +207,8 @@ hold a per-key lock around `createPayment`.
 
 Kassa grows one market at a time, and contributions are very welcome, especially adapters for
 gateways in your country. See [`CONTRIBUTING.md`](CONTRIBUTING.md) to get started, and
-[`docs/PROJECT.md`](docs/PROJECT.md) for the design and roadmap. Report security problems
+[`docs/PROJECT.md`](docs/PROJECT.md) for the design and roadmap. For documentation
+changes, read [Writing documentation](CONTRIBUTING.md#writing-documentation). Report security problems
 privately as described in [`SECURITY.md`](SECURITY.md).
 
 ```bash

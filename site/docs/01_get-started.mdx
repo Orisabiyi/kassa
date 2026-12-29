@@ -1,0 +1,125 @@
+---
+title: Get started
+description: Install Kassa, add your gateway keys, and create your first hosted checkout.
+---
+
+Kassa is one TypeScript library for payment gateways. It gives your server one way to list
+payment methods, open a gateway's hosted checkout, verify the payment and handle webhooks.
+
+<Callout type="warning" title="Pre-release">
+Kassa is at version 0.2. The API may change before 1.0. Test with sandbox keys and keep the
+gateway's own docs nearby before you take real money.
+</Callout>
+
+## Install
+
+Kassa has no runtime dependencies. Use the package manager you already have.
+
+```bash
+pnpm add @kassajs/core
+npm install @kassajs/core
+yarn add @kassajs/core
+bun add @kassajs/core
+```
+
+You need Node.js 20 or newer for the Node build. Kassa also runs on Bun, Deno and edge runtimes.
+Read [Runtimes](/docs/concepts/runtimes) for the details.
+
+## Add your keys
+
+Kassa uses your gateways' **secret keys**, so it must run on your server. Never put these keys in
+a browser bundle, a mobile app or public source control.
+
+```bash title=".env"
+PAYSTACK_SECRET_KEY=sk_test_...
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+```
+
+Keep the keys exactly as the gateway gives them. Kassa sends each key only to that gateway.
+
+## Create a Kassa instance
+
+```ts title="lib/kassa.ts"
+import { Kassa, PaystackGateway, StripeGateway } from "@kassajs/core";
+
+export const kassa = new Kassa({
+  gateways: [
+    new PaystackGateway({ secretKey: process.env.PAYSTACK_SECRET_KEY! }),
+    new StripeGateway({
+      secretKey: process.env.STRIPE_SECRET_KEY!,
+      webhookSecret: process.env.STRIPE_WEBHOOK_SECRET!,
+      supportedCurrencies: ["USD", "EUR", "GBP"],
+    }),
+  ],
+});
+```
+
+The order of `gateways` is the order `listGateways()` returns. Each gateway `id` must be unique.
+The constructor throws `ValidationError` if the list is empty or an `id` appears twice.
+
+## Create your first payment
+
+```ts title="app/api/checkout/route.ts"
+import { NextResponse } from "next/server";
+import { kassa } from "@/lib/kassa";
+
+export async function POST(request: Request) {
+  const order = await request.json();
+
+  const payment = await kassa.createPayment({
+    idempotencyKey: `order_${order.id}`,
+    gateway: "paystack",
+    money: { amount: 500000, currency: "NGN" },
+    customer: { email: order.email },
+    callbackUrl: "https://shop.example.com/paid",
+    description: `Order #${order.id}`,
+  });
+
+  return NextResponse.json({ url: payment.checkout.url });
+}
+```
+
+Send the customer to `payment.checkout.url`. Store `payment.gateway` and `payment.reference` with
+the order, because you need both to verify the payment later.
+
+<Callout type="note" title="Amounts are whole numbers">
+`500000` kobo is ₦5,000. Kassa never accepts decimals for money. See
+[Money](/docs/concepts/money) for the rules.
+</Callout>
+
+## Show the ways to pay
+
+```ts
+kassa.listPaymentMethods({ currency: "NGN" });
+// [
+//   { method: "card", gateways: ["paystack"] },
+//   { method: "bank_transfer", gateways: ["paystack"] },
+//   { method: "ussd", gateways: ["paystack"] },
+//   ...
+// ]
+```
+
+Let the customer pick a method, then pass it to `createPayment` as `paymentMethod`. Kassa opens
+the checkout on that method only. See [Payment methods](/docs/concepts/payment-methods).
+
+## Confirm the payment
+
+Two checks confirm a payment: the gateway's webhook, and a verify call when the customer returns.
+
+```ts
+const { status } = await kassa.verifyPayment(order.gateway, order.reference, {
+  expected: order.money,
+});
+```
+
+If the payment succeeded for a different amount or currency, Kassa throws
+`AmountMismatchError` instead of returning. Read
+[Verify a payment](/docs/guides/verify-a-payment) and [Webhooks](/docs/guides/webhooks).
+
+## Next steps
+
+- [How Kassa works](/docs/concepts/how-kassa-works) explains the flow end to end.
+- [Accept a payment](/docs/guides/accept-a-payment) builds the full checkout endpoint.
+- [Gateways](/docs/gateways) lists each adapter's options and webhook events.
+- [API reference](/docs/api/kassa) documents every method and type.

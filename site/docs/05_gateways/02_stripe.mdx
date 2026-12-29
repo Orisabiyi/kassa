@@ -1,0 +1,121 @@
+---
+title: Stripe
+description: Stripe Checkout Sessions, with card by default and any method you enable in Stripe.
+---
+
+```ts
+import { StripeGateway } from "@kassajs/core";
+
+const stripe = new StripeGateway({
+  secretKey: process.env.STRIPE_SECRET_KEY!,
+  webhookSecret: process.env.STRIPE_WEBHOOK_SECRET!,
+  supportedCurrencies: ["USD", "EUR", "GBP"],
+  paymentMethods: ["card", "sepa_debit", "ideal"],
+});
+```
+
+Written against the public Stripe API:
+[Checkout Sessions](https://docs.stripe.com/api/checkout/sessions).
+
+## Options
+
+| Option | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `secretKey` | `string` | required | Your Stripe secret key. |
+| `webhookSecret` | `string` | required | The signing secret of your endpoint. |
+| `displayName` | `string` | `"Stripe"` | What customers see. |
+| `paymentMethods` | `PaymentMethod[]` | `["card"]` | Stripe payment method types to offer. |
+| `supportedCurrencies` | `string[]` | USD, EUR, GBP, CAD, AUD | Currencies the adapter accepts. |
+| `webhookToleranceSeconds` | `number` | `300` | Reject signatures older than this. |
+| `baseUrl` | `string` | `https://api.stripe.com` | API base. |
+| `timeoutMs` | `number` | `10000` | Request timeout. |
+| `fetch` | `typeof fetch` | global `fetch` | Replacement transport. |
+| `now` | `() => number` | `Date.now` | Clock for the webhook window. |
+
+The constructor throws when `secretKey` or `webhookSecret` is empty.
+
+## Create a checkout
+
+`createPayment` sends `POST /v1/checkout/sessions` as a form body:
+
+| Stripe field | From Kassa |
+| --- | --- |
+| `mode` | `"payment"` |
+| `success_url` | `callbackUrl` (required) |
+| `cancel_url` | `cancelUrl`, when set |
+| `customer_email` | `customer.email` |
+| `line_items[0][price_data][currency]` | `money.currency`, lower-cased |
+| `line_items[0][price_data][unit_amount]` | `money.amount` |
+| `line_items[0][price_data][product_data][name]` | `description`, or `"Payment"` |
+| `payment_method_types[0]` | `paymentMethod`, when set |
+| `metadata.*` | your `metadata` |
+| `metadata.kassa_idempotency_key` | `idempotencyKey` |
+
+The header `Idempotency-Key: <key>:stripe` is also sent, so Stripe itself refuses a duplicate
+session.
+
+The adapter returns the session ID as `reference` and the session `url` as `checkout.url`.
+
+<Callout type="warning" title="callbackUrl is required">
+Stripe Checkout needs a success URL. Without `callbackUrl`, the adapter throws `ValidationError`.
+</Callout>
+
+## Callback URL
+
+Put Stripe's placeholder in the URL:
+
+```ts
+callbackUrl: "https://shop.example.com/paid?session_id={CHECKOUT_SESSION_ID}",
+```
+
+Stripe replaces it with the session ID. Even so, use the reference you stored on the order.
+
+## Verify
+
+`verifyPayment` sends `GET /v1/checkout/sessions/:id`.
+
+| Session state | Kassa status |
+| --- | --- |
+| `payment_status: "paid"` | `succeeded` |
+| `status: "expired"` | `failed` |
+| `status: "open"` | `pending` |
+| `status: "complete"` with `payment_status: "unpaid"` | `pending` |
+
+`complete` with `unpaid` means a delayed method is still processing. Wait for the async webhook.
+
+## Webhooks
+
+Send these events to your endpoint:
+
+- `checkout.session.completed`
+- `checkout.session.async_payment_succeeded`
+- `checkout.session.async_payment_failed`
+- `checkout.session.expired`
+
+| Stripe event | Kassa event |
+| --- | --- |
+| `checkout.session.completed` with `payment_status: "paid"` | `payment.succeeded` |
+| `checkout.session.completed` with `payment_status: "unpaid"` | `unknown` |
+| `checkout.session.async_payment_succeeded` | `payment.succeeded` |
+| `checkout.session.async_payment_failed` | `payment.failed` |
+| `checkout.session.expired` | `payment.failed` |
+
+- Header: `Stripe-Signature`, formatted `t=<seconds>,v1=<hex>`.
+- Signature: HMAC-SHA256 of `"{t}.{raw body}"` with `webhookSecret`.
+- Replay protection: a timestamp more than `webhookToleranceSeconds` away is rejected.
+- Event ID: Stripe's `event.id`, for deduplication.
+
+## Sandbox
+
+Use test keys (`sk_test_...`) and a test endpoint secret. Stripe's CLI can forward webhooks to your
+machine:
+
+```bash
+stripe listen --forward-to localhost:3000/api/webhooks/stripe
+```
+
+## Payment method types
+
+`paymentMethods` values are passed to Stripe unchanged, so use Stripe's names: `card`, `link`,
+`sepa_debit`, `ideal`, `bancontact`, `alipay` and so on. Enable each one in the Stripe dashboard
+first.

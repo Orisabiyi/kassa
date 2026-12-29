@@ -1,0 +1,112 @@
+---
+title: Bachs
+description: Cards, bank transfer and mobile money across Africa, plus cards in USD, GBP, EUR, CAD and AUD.
+---
+
+```ts
+import { BachsGateway } from "@kassajs/core";
+
+const bachs = new BachsGateway({
+  secretKey: process.env.BACHS_SECRET_KEY!,
+  webhookSecret: process.env.BACHS_WEBHOOK_SECRET!,
+});
+```
+
+Written against the public Bachs API:
+[Checkout Sessions](https://docs.bachs.io/guides/checkout/checkout-sessions).
+
+## Options
+
+| Option | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `secretKey` | `string` | required | `sk_sandbox_...` uses the sandbox. `sk_live_...` uses production. |
+| `webhookSecret` | `string` | required | Signing secret from Developer Portal, Webhooks. |
+| `displayName` | `string` | `"Bachs"` | What customers see. |
+| `paymentMethods` | `PaymentMethod[]` | card, bank_transfer, mobile_money | Methods your checkout offers. |
+| `supportedCurrencies` | `string[]` | USD, GBP, EUR, CAD, AUD, NGN, GHS, KES, MWK, RWF, TZS, UGX, XAF, XOF, ZMW | Currencies the adapter accepts. |
+| `webhookToleranceSeconds` | `number` | `300` | Reject signatures older than this. |
+| `baseUrl` | `string` | sandbox or production, by key prefix | API base. |
+| `timeoutMs` | `number` | `10000` | Request timeout. |
+| `fetch` | `typeof fetch` | global `fetch` | Replacement transport. |
+| `now` | `() => number` | `Date.now` | Clock for the webhook window. |
+
+The adapter picks the API base from the key. Override `baseUrl` only for a proxy or a test server.
+
+## Amounts
+
+Bachs takes amounts as strings in **major units**, for example `"5000.00"` for ₦5,000. The adapter
+converts Kassa's minor-unit integer for you. For currencies with no decimal part, such as XOF, it
+sends the whole amount.
+
+## Create a checkout
+
+`createPayment` sends `POST /v1/checkout-sessions`:
+
+| Bachs field | From Kassa |
+| --- | --- |
+| `pricing.currency` | `money.currency` |
+| `pricing.amount` | `money.amount`, converted to major units |
+| `customer.email`, `customer.name` | `customer` |
+| `success_url` | `callbackUrl` |
+| `cancel_url` | `cancelUrl` |
+| `payment_method_types` | `[corridor]`, when `paymentMethod` is set |
+| `metadata.kassa_idempotency_key` | `idempotencyKey` |
+
+The header `Idempotency-Key: <key>:bachs` is also sent. The adapter returns `checkout_id` as
+`reference` and `checkout_url` as `checkout.url`.
+
+## Payment method corridors
+
+Bachs names a method per currency. The adapter maps Kassa's method to the right corridor, or refuses
+a combination Bachs does not offer.
+
+| Kassa method | Currency | Bachs value |
+| --- | --- | --- |
+| `card` | NGN | `NGN_CARD` |
+| `card` | all others | `USD_CARD` |
+| `bank_transfer` | NGN | `NGN_BANK_TRANSFER` |
+| `mobile_money` | GHS, KES, MWK, RWF, TZS, UGX, XAF, XOF, ZMW | `MOMO_<currency>` |
+| `opay` | NGN | `NGN_OPAY` |
+| `crypto` | any | `CRYPTO` |
+| anything else | | `ValidationError` |
+
+`bank_transfer` outside NGN and `mobile_money` outside the listed currencies throw
+`ValidationError`. That is a limit of the corridors, not a bug.
+
+## Verify
+
+`verifyPayment` sends `GET /v1/checkout-sessions/:id`. The charge holds what was actually collected,
+so the adapter reads the charge status and amount when a charge exists.
+
+| Bachs state | Kassa status |
+| --- | --- |
+| Charge `succeeded`, `accepted`, `overpaid`, `partially_refunded` | `succeeded` |
+| Session `expired` or `cancelled` | `failed` |
+| Session open, charge processing, or a failed attempt | `pending` |
+
+A refunded or underpaid charge stays `pending`, never `succeeded`.
+
+## Webhooks
+
+- Preferred header: `X-Bachs-Signature-V2`, formatted `t=<seconds>,v1=<hex>`.
+- Fallback: `X-Bachs-Signature` with `X-Bachs-Timestamp`.
+- Signature: HMAC-SHA256 of `"{timestamp}.{raw body}"` with `webhookSecret`.
+- Replay protection: a timestamp more than `webhookToleranceSeconds` away is rejected.
+
+| Bachs event | Kassa event |
+| --- | --- |
+| `collection.succeeded` with status `SUCCEEDED`, `ACCEPTED` or `OVERPAID` | `payment.succeeded` |
+| `collection.succeeded` with another status | `unknown` |
+| `checkout.expired` | `payment.failed` |
+| `collection.failed` | `unknown` |
+| anything else | `unknown` |
+
+`collection.failed` is `unknown` on purpose. It reports a failed attempt while the checkout stays
+open for another try. Only `checkout.expired` means the customer can no longer pay at that checkout.
+
+Webhook statuses are upper case, while the API returns lower case. The adapter normalises both.
+
+## Sandbox
+
+Use a key that starts with `sk_sandbox_`. The adapter then calls `https://sandbox-api.bachs.io`
+without extra configuration. Use the webhook signing secret from the sandbox developer portal.

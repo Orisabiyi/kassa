@@ -5,6 +5,20 @@ All notable changes to Kassa are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Until 1.0, minor versions may include breaking
 changes; they are called out below.
 
+## [Unreleased]
+
+### Added
+
+- **Documentation site** in `site/`: a React app with a home page, guides, a full API reference,
+  gateway pages, client-side search, copy-as-markdown on every page and an `llms.txt` index. The
+  new [docs workflow](.github/workflows/docs.yml) builds it and deploys it to GitHub Pages. It is
+  a separate package and does not change the SDK build.
+- A pull request template with the SDK, docs and new-gateway checklists.
+
+### Changed
+
+- `CONTRIBUTING.md` now has a "Writing documentation" section and the docs commands.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added

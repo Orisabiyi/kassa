@@ -1,0 +1,58 @@
+---
+title: Gateways
+description: Supported adapters, their defaults, and the options every adapter shares.
+accordion: true
+open: true
+---
+
+Each gateway is an adapter behind the same [Gateway contract](/docs/api/adapter-interface). Pick one
+by the markets and currencies you sell in, then read its page for the options and webhook setup.
+
+## Supported
+
+| Gateway | Currencies by default | Methods by default |
+| --- | --- | --- |
+| [Paystack](/docs/gateways/paystack) | NGN, GHS, ZAR, KES, USD | card, bank transfer, bank account, USSD, mobile money, QR |
+| [Stripe](/docs/gateways/stripe) | USD, EUR, GBP, CAD, AUD | card |
+| [Bachs](/docs/gateways/bachs) | USD, GBP, EUR, CAD, AUD, NGN, GHS, KES, MWK, RWF, TZS, UGX, XAF, XOF, ZMW | card, bank transfer, mobile money |
+
+<Callout type="note" title="Defaults are not limits">
+Every adapter takes `supportedCurrencies` and `paymentMethods`. Set them to match what you enabled
+on the gateway. Kassa lists and calls only what you declare.
+</Callout>
+
+## Options every adapter shares
+
+| Option | Type | Meaning |
+| --- | --- | --- |
+| `displayName` | `string` | What customers see in your UI. |
+| `paymentMethods` | `PaymentMethod[]` | Methods the checkout offers. |
+| `supportedCurrencies` | `string[]` | Currencies the gateway can charge. |
+| `baseUrl` | `string` | API base, for a sandbox proxy or a test server. |
+| `timeoutMs` | `number` | Request timeout, default 10 seconds. |
+| `fetch` | `typeof fetch` | A replacement `fetch`, for tests or a proxy. |
+| `now` | `() => number` | Clock for webhook timestamp checks, where supported. |
+
+Each adapter also takes its required keys: `secretKey` for all three, plus `webhookSecret` for
+Stripe and Bachs.
+
+## Webhook events to enable
+
+| Gateway | Events |
+| --- | --- |
+| Paystack | `charge.success` |
+| Stripe | `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired` |
+| Bachs | `collection.succeeded`, `checkout.expired`, and `collection.failed` if you want to log it |
+
+## Wanted gateways
+
+Flutterwave, Razorpay, Mercado Pago, Mollie, Xendit and PayPal are not supported yet. An adapter is
+one class plus the shared conformance suite. Read
+[the adapter interface](/docs/api/adapter-interface) and
+[CONTRIBUTING.md](https://github.com/Orisabiyi/kassa/blob/main/CONTRIBUTING.md#adding-a-gateway).
+
+## Status mapping
+
+All three adapters map their own values to `pending`, `succeeded` and `failed`. The exact tables are
+on each gateway page and in
+[References and status](/docs/concepts/references-and-status#status-values).

@@ -1,0 +1,73 @@
+---
+title: How Kassa works
+description: The request flow, what Kassa does for you, and where your code stays in control.
+---
+
+Kassa is a library, not a payment service. It calls the gateways' APIs with your keys. Money
+settles into your own gateway accounts on each gateway's normal schedule. Kassa never holds funds
+and takes no fee.
+
+## The flow
+
+```text
+your server                    Kassa                       gateway
+    |                            |                            |
+    |-- listPaymentMethods ----->|                            |
+    |<-- card, ussd, ... --------|                            |
+    |                            |                            |
+    |-- createPayment ---------->|-- create checkout -------->|
+    |                            |<-- hosted checkout URL ----|
+    |<-- { gateway, reference,   |                            |
+    |      checkout: { url } } --|                            |
+    |                            |                            |
+    |   redirect the customer to the gateway's page --------->|
+    |                            |      customer pays         |
+    |                            |                            |
+    |<--------- webhook (signed raw body) --------------------|
+    |-- handleWebhook ---------->| verifies and normalises    |
+    |<-- { id, type, reference }-|                            |
+    |                            |                            |
+    |-- verifyPayment ---------->|-- look up payment -------->|
+    |<-- succeeded, money -------|<-- status, amount ---------|
+```
+
+Your server never sees card data. The customer types those details on the gateway's hosted page.
+
+## What Kassa adds
+
+| Concern | What Kassa does |
+| --- | --- |
+| One API | Every gateway implements the same `Gateway` contract. |
+| Payment methods | Groups gateways by how the customer pays, not by brand. |
+| Idempotency | Stores each result by key and fingerprints the request. |
+| Webhook safety | Verifies signatures over the raw body in constant time. |
+| Replay protection | Rejects stale Stripe and Bachs webhook timestamps. |
+| Amount checks | `verifyPayment` can require the expected amount and currency. |
+| Portability | Uses only `fetch` and Web Crypto, with no runtime dependencies. |
+
+## What stays yours
+
+- **Order state.** Kassa stores checkouts, not orders. Keep the order, the customer and what you
+  shipped in your own database.
+- **Fulfilment.** When a webhook says `payment.succeeded`, your code decides what to deliver.
+- **Gateway accounts.** You need an account and keys for each gateway you register.
+- **Webhook endpoints.** You host one endpoint per gateway, or one route that reads the gateway
+  from the URL.
+- **Keys.** Kassa needs your secret keys. It must run on the server, never in a browser.
+
+## One checkout per gateway
+
+Kassa calls the gateway the customer chose. It does not split a payment across gateways, retry on
+another gateway, or hold a checkout open. If a gateway is down, `createPayment` throws a
+`GatewayError` with `retryable: true`, and your UI asks the customer to try again or choose
+another option.
+
+Automatic fallback to another gateway is planned after 1.0. Today, the choice stays explicit.
+
+## Where to read next
+
+- [Money](/docs/concepts/money): amounts, currencies and minor units.
+- [Payment methods](/docs/concepts/payment-methods): the list your UI shows.
+- [References and status](/docs/concepts/references-and-status): what to store and what each
+  status means.
+- [Runtimes](/docs/concepts/runtimes): Node, Bun, Deno and edge functions.

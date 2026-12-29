@@ -1,0 +1,102 @@
+---
+title: Idempotency
+description: Make payment creation safe to retry with one key per order.
+---
+
+Every `createPayment` call needs an `idempotencyKey`. The key is how Kassa knows that two calls are
+the same attempt, not two orders.
+
+```ts
+await kassa.createPayment({
+  idempotencyKey: `order_${order.id}`,
+  gateway: "paystack",
+  money: order.money,
+  customer: { email: order.email },
+  callbackUrl: "https://shop.example.com/paid",
+});
+```
+
+Derive the key from something stable: the order ID, the invoice ID, a cart ID. Do not use a random
+value per click, because that defeats the purpose.
+
+## What the same key does
+
+| Situation | Result |
+| --- | --- |
+| Same key, same request | The stored result is returned. No gateway call. |
+| Same key, different request | `ValidationError`. Use a new key for a new payment. |
+| Same key, concurrent in one process | Both callers share one gateway request. |
+| Same key, first call failed | Nothing is stored, so a retry is allowed. |
+
+Kassa fingerprints the request with SHA-256. These fields are part of the fingerprint:
+
+- gateway
+- amount and currency
+- customer email
+- callback URL and cancel URL
+- description
+- metadata, sorted by key
+- payment method
+
+The key itself is not part of the fingerprint. Change any listed field and the call is a different
+payment.
+
+## Where results are stored
+
+The default `MemoryIdempotencyStore` keeps successful results for 24 hours in the current process.
+That is fine for tests and a single-instance app. It is not enough for a fleet of servers or a
+serverless platform, where each instance has its own memory.
+
+```ts
+import { Kassa, MemoryIdempotencyStore } from "@kassajs/core";
+
+const kassa = new Kassa({
+  gateways: [...],
+  idempotencyStore: new MemoryIdempotencyStore(60 * 60 * 1000), // 1 hour
+});
+```
+
+For production with more than one instance, back the store with Redis or your database. See
+[Store idempotency in Redis](/docs/guides/custom-idempotency-store) and the
+[store API](/docs/api/idempotency-store).
+
+## Across instances
+
+Kassa merges concurrent calls with the same key **inside one process only**. Across instances, two
+simultaneous calls can both miss `get` and each create a checkout. No money moves until the
+customer pays, but they may see two checkout pages.
+
+If that matters, add a per-key lock around `createPayment`:
+
+```ts
+async function checkoutOnce(order: Order) {
+  return withLock(`checkout:${order.id}`, 10, async () => {
+    return kassa.createPayment({
+      idempotencyKey: `order_${order.id}`,
+      gateway: order.gateway,
+      money: order.money,
+      customer: { email: order.email },
+      callbackUrl: `https://shop.example.com/paid?order=${order.id}`,
+    });
+  });
+}
+```
+
+`withLock` is yours. A Redis `SET key value NX EX seconds` with a release, or `SELECT ... FOR UPDATE`
+in Postgres, both work.
+
+## Gateway idempotency too
+
+Where a gateway supports idempotency keys, the adapter forwards the key as a second layer:
+
+- Stripe: `Idempotency-Key: <key>:stripe`
+- Bachs: `Idempotency-Key: <key>:bachs`
+- Paystack: the key goes in `metadata.idempotency_key`, because Paystack has no idempotency header
+
+A gateway retry after a network timeout is safe for the same reason.
+
+## Keys and references
+
+The idempotency key protects your server from duplicate checkouts. The
+[reference](/docs/concepts/references-and-status) identifies the payment at the gateway. Store both
+on the order, and never reuse a key for a different order.

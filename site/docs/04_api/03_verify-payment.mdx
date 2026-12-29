@@ -1,0 +1,74 @@
+---
+title: verifyPayment
+description: Ask the gateway for the payment status, and fail on a wrong amount.
+---
+
+```ts
+verifyPayment(
+  gatewayId: string,
+  reference: string,
+  options?: { expected?: Money },
+): Promise<VerifyResult>
+```
+
+Calls the gateway that created the checkout and normalises the status. Pass `expected` to require an
+exact amount and currency.
+
+## Arguments
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `gatewayId` | `string` | Yes | `payment.gateway`, stored with the order. |
+| `reference` | `string` | Yes | `payment.reference`, stored with the order. |
+| `options.expected` | `Money` | No | The order's amount. A different successful amount throws. |
+
+```ts
+const result = await kassa.verifyPayment(order.gateway, order.reference, {
+  expected: order.money,
+});
+```
+
+## Result
+
+```ts
+interface VerifyResult {
+  gateway: string;
+  reference: string;
+  status: "pending" | "succeeded" | "failed";
+  money?: Money;
+  raw: unknown;
+}
+```
+
+`money` is `undefined` when the gateway does not report it. `raw` is the gateway's response, kept
+for logs and support.
+
+## Amount check
+
+If `status` is `"succeeded"` and `expected` differs from the returned amount or currency, Kassa
+throws `AmountMismatchError`:
+
+```ts
+new AmountMismatchError(gateway, reference, expected, actual)
+```
+
+The error keeps all four values as properties. No error is thrown for a pending or failed payment,
+even when the amounts differ, because the final amount is not known yet.
+
+## Errors
+
+| Error | Cause |
+| --- | --- |
+| `ValidationError` | `gatewayId` is not registered, or `reference` is empty. |
+| `GatewayError` | The gateway rejected the lookup or did not answer. |
+| `AmountMismatchError` | A successful payment has a different amount or currency. |
+
+## What each gateway looks up
+
+| Gateway | Request | Succeeded when |
+| --- | --- | --- |
+| Paystack | `GET /transaction/verify/:reference` | `data.status === "success"` |
+| Stripe | `GET /v1/checkout/sessions/:id` | `payment_status === "paid"` |
+| Bachs | `GET /v1/checkout-sessions/:id` | The charge status is `succeeded`, `accepted`, `overpaid` or `partially_refunded` |
+
+See [References and status](/docs/concepts/references-and-status) for the full status mapping.

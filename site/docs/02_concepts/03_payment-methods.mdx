@@ -1,0 +1,120 @@
+---
+title: Payment methods
+description: Show customers how they can pay, then open the checkout on the method they choose.
+---
+
+Customers care about the way they pay, not the company behind it. Kassa groups your gateways by
+payment method, so your UI can offer "Card", "Bank transfer" or "USSD" and still route each choice
+to a gateway that supports it.
+
+## The method names
+
+Kassa defines common names. An adapter can also offer names that only its gateway uses.
+
+| Method | Meaning |
+| --- | --- |
+| `card` | Credit or debit card |
+| `bank_transfer` | A one-off bank transfer |
+| `bank_account` | Debit from a saved or linked bank account |
+| `ussd` | USSD menu on a phone |
+| `mobile_money` | A mobile wallet, e.g. M-Pesa or MTN MoMo |
+| `qr` | Pay by scanning a code |
+| `sepa_debit` | Stripe's SEPA direct debit |
+| `ideal` | Stripe's iDEAL, common in the Netherlands |
+| `opay` | Bachs's OPay wallet, NGN only |
+| `crypto` | Bachs's crypto payment |
+
+The last four are gateway-specific. They work the same way in `listPaymentMethods` and
+`createPayment`.
+
+## List methods for a currency
+
+```ts
+kassa.listPaymentMethods({ currency: "NGN" });
+// [
+//   { method: "card", gateways: ["paystack"] },
+//   { method: "bank_transfer", gateways: ["paystack"] },
+//   { method: "bank_account", gateways: ["paystack"] },
+//   { method: "ussd", gateways: ["paystack"] },
+//   ...
+// ]
+```
+
+Each entry lists the gateway IDs that offer the method, in registration order. Leave out
+`currency` to list every method across every gateway.
+
+## List gateways instead
+
+If your UI wants to show brands, use `listGateways`:
+
+```ts
+kassa.listGateways({ currency: "EUR" });
+// [
+//   {
+//     id: "stripe",
+//     displayName: "Stripe",
+//     supportedCurrencies: ["USD", "EUR", "GBP"],
+//     paymentMethods: ["card", "sepa_debit"],
+//   },
+// ]
+```
+
+You can also filter by method:
+
+```ts
+kassa.listGateways({ currency: "NGN", paymentMethod: "bank_transfer" });
+```
+
+## Open the checkout on one method
+
+Pass the method the customer picked to `createPayment`:
+
+```ts
+await kassa.createPayment({
+  idempotencyKey: `order_${order.id}`,
+  gateway: "paystack",
+  paymentMethod: "bank_transfer",
+  money: { amount: 500000, currency: "NGN" },
+  customer: { email: order.email },
+  callbackUrl: "https://shop.example.com/paid",
+});
+```
+
+Kassa checks that the gateway offers the method, then passes it on. Paystack receives it as a
+`channels` entry. Stripe receives it as `payment_method_types`. Bachs maps it to the corridor for
+that currency, for example `NGN_BANK_TRANSFER`.
+
+Leave `paymentMethod` out to show every method the gateway has enabled on your account.
+
+<Callout type="warning" title="A method must be enabled at the gateway">
+`paymentMethods` tells Kassa what to list. It does not enable anything at the gateway. If you list
+`ideal` on Stripe, enable iDEAL in the Stripe dashboard first, or the checkout will not offer it.
+</Callout>
+
+## Set what your checkout offers
+
+Each gateway accepts `paymentMethods` and `displayName`:
+
+```ts
+new PaystackGateway({
+  secretKey: process.env.PAYSTACK_SECRET_KEY!,
+  displayName: "Paystack Nigeria",
+  paymentMethods: ["card", "bank_transfer", "ussd"],
+});
+
+new StripeGateway({
+  secretKey: process.env.STRIPE_SECRET_KEY!,
+  webhookSecret: process.env.STRIPE_WEBHOOK_SECRET!,
+  paymentMethods: ["card", "sepa_debit", "ideal"],
+});
+```
+
+The defaults per gateway are on each gateway page. Stripe defaults to `["card"]` only, so list the
+others you have enabled.
+
+## Currencies come first
+
+Every listing and every `createPayment` call checks the gateway's `supportedCurrencies`. A gateway
+that cannot charge the currency never appears for it, and a direct call fails with
+`ValidationError`. If you support more currencies than an adapter's defaults, set
+`supportedCurrencies` on that gateway.

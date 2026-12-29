@@ -1,0 +1,117 @@
+---
+title: Paystack
+description: Card, bank transfer, USSD and mobile money in Nigeria, Ghana, South Africa, Kenya and USD.
+---
+
+```ts
+import { PaystackGateway } from "@kassajs/core";
+
+const paystack = new PaystackGateway({
+  secretKey: process.env.PAYSTACK_SECRET_KEY!,
+});
+```
+
+Written against the public Paystack API: [Transaction API](https://paystack.com/docs/api/transaction/).
+
+## Options
+
+| Option | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `secretKey` | `string` | required | Your secret key. Also verifies webhook signatures. |
+| `displayName` | `string` | `"Paystack"` | What customers see. |
+| `paymentMethods` | `PaymentMethod[]` | card, bank_transfer, bank_account, ussd, mobile_money, qr | Methods your checkout offers. |
+| `supportedCurrencies` | `string[]` | NGN, GHS, ZAR, KES, USD | Currencies the adapter accepts. |
+| `baseUrl` | `string` | `https://api.paystack.co` | API base. |
+| `timeoutMs` | `number` | `10000` | Request timeout. |
+| `fetch` | `typeof fetch` | global `fetch` | Replacement transport. |
+
+The constructor throws when `secretKey` is empty. It does not call the network.
+
+## Create a checkout
+
+`createPayment` sends `POST /transaction/initialize`:
+
+| Paystack field | From Kassa |
+| --- | --- |
+| `email` | `customer.email` |
+| `amount` | `money.amount`, already in kobo |
+| `currency` | `money.currency` |
+| `reference` | Kassa's reference |
+| `callback_url` | `callbackUrl` |
+| `metadata.idempotency_key` | `idempotencyKey` |
+| `metadata.cancel_action` | `cancelUrl`, when set |
+| `channels` | `[paymentMethod]`, when set |
+
+The adapter returns `data.authorization_url` as `checkout.url` and `data.reference` as the
+reference.
+
+### Method to channel
+
+| Kassa | Paystack channel |
+| --- | --- |
+| `card` | `card` |
+| `bank_transfer` | `bank_transfer` |
+| `bank_account` | `bank` |
+| `ussd` | `ussd` |
+| `mobile_money` | `mobile_money` |
+| `qr` | `qr` |
+
+Paystack has no idempotency header, so the key travels in `metadata.idempotency_key`. Kassa's own
+store is the guarantee against a double checkout.
+
+## Callback URL
+
+Paystack adds its own query values to `callbackUrl`:
+
+```text
+https://shop.example.com/paid?reference=ks-9f2c...&trxref=ks-9f2c...
+```
+
+Read the reference from your order, not from the query string.
+
+## Verify
+
+`verifyPayment` sends `GET /transaction/verify/:reference`.
+
+| Paystack `status` | Kassa status |
+| --- | --- |
+| `success` | `succeeded` |
+| `failed`, `reversed` | `failed` |
+| `abandoned`, `ongoing`, `pending`, `processing`, `queued` | `pending` |
+
+The amount comes from `data.amount` in kobo.
+
+## Webhooks
+
+- Header: `x-paystack-signature`.
+- Signature: HMAC-SHA512 of the **raw body** with your secret key.
+- Kassa compares it in constant time and rejects a missing or wrong header.
+- Event mapped: `charge.success` becomes `payment.succeeded`. Other events are `unknown`.
+- Event ID: Paystack sends none, so Kassa uses `{event}:{transaction id}`, for example
+  `charge.success:302961`.
+
+Set the webhook URL in the Paystack dashboard, under Settings, API Keys and Webhooks. Every event
+goes to that one URL.
+
+```json
+{
+  "event": "charge.success",
+  "data": {
+    "id": 302961,
+    "reference": "ks-9f2c...",
+    "amount": 500000,
+    "currency": "NGN",
+    "status": "success"
+  }
+}
+```
+
+## Sandbox
+
+Use a test secret key from the Paystack dashboard. Test payments settle nowhere. Test both a
+successful charge and the cancel button, which follows `cancelUrl` when you set it.
+
+<Callout type="warning" title="USD support">
+Paystack's USD support depends on your account and region. If your account cannot charge USD,
+remove it from `supportedCurrencies` so Kassa stops offering it.
+</Callout>

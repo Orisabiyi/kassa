@@ -1,0 +1,183 @@
+---
+title: Frameworks
+description: Route handlers for Next.js, Express and Hono, with the raw body rules for webhooks.
+---
+
+Kassa is framework-free. These examples show where to put it and how to keep the webhook body raw.
+
+## Next.js (App Router)
+
+```ts title="app/api/checkout/route.ts"
+import { NextResponse } from "next/server";
+import { kassa } from "@/lib/kassa";
+
+export async function POST(request: Request) {
+  const input = await request.json();
+  const payment = await kassa.createPayment({ ...input, idempotencyKey: `order_${input.orderId}` });
+
+  return NextResponse.json({ url: payment.checkout.url, reference: payment.reference });
+}
+```
+
+```ts title="app/api/webhooks/[gateway]/route.ts"
+import { NextResponse } from "next/server";
+import { WebhookSignatureError } from "@kassajs/core";
+import { kassa } from "@/lib/kassa";
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ gateway: string }> },
+) {
+  try {
+    const event = await kassa.handleWebhook(
+      (await params).gateway,
+      await request.text(),
+      Object.fromEntries(request.headers),
+    );
+
+    if (event.type === "payment.succeeded" && event.reference) {
+      await fulfil(event.gateway, event.reference, event.money);
+    }
+
+    return new NextResponse("ok");
+  } catch (error) {
+    if (error instanceof WebhookSignatureError) {
+      return new NextResponse("bad signature", { status: 400 });
+    }
+    throw error;
+  }
+}
+```
+
+`await request.text()` returns the raw body. Do not use `request.json()` for webhooks.
+
+## Express
+
+```ts title="server.ts"
+import express from "express";
+import { WebhookSignatureError } from "@kassajs/core";
+import { kassa } from "./kassa.js";
+
+const app = express();
+
+// Webhooks first, with a raw body parser for this path only.
+app.post(
+  "/webhooks/:gateway",
+  express.raw({ type: "application/json" }),
+  async (request, response) => {
+    try {
+      const event = await kassa.handleWebhook(
+        request.params.gateway,
+        request.body.toString("utf8"),
+        request.headers as Record<string, string | string[] | undefined>,
+      );
+
+      if (event.type === "payment.succeeded" && event.reference) {
+        await fulfil(event.gateway, event.reference, event.money);
+      }
+
+      response.sendStatus(200);
+    } catch (error) {
+      if (error instanceof WebhookSignatureError) {
+        response.status(400).send("bad signature");
+        return;
+      }
+      throw error;
+    }
+  },
+);
+
+// JSON for the rest of the API.
+app.use(express.json());
+
+app.post("/checkout", async (request, response) => {
+  const payment = await kassa.createPayment({
+    idempotencyKey: `order_${request.body.orderId}`,
+    gateway: request.body.gateway,
+    money: request.body.money,
+    customer: { email: request.body.email },
+    callbackUrl: "https://shop.example.com/paid",
+  });
+
+  response.json({ url: payment.checkout.url });
+});
+
+app.listen(3000);
+```
+
+A JSON parser registered before the webhook route turns the body into an object. The signature then
+fails, and no amount of retrying fixes it.
+
+## Hono
+
+```ts title="src/index.ts"
+import { Hono } from "hono";
+import { WebhookSignatureError } from "@kassajs/core";
+import { kassa } from "./kassa.js";
+
+const app = new Hono();
+
+app.post("/webhooks/:gateway", async (context) => {
+  try {
+    const event = await kassa.handleWebhook(
+      context.req.param("gateway"),
+      await context.req.text(),
+      context.req.header(),
+    );
+
+    if (event.type === "payment.succeeded" && event.reference) {
+      await fulfil(event.gateway, event.reference, event.money);
+    }
+
+    return context.text("ok");
+  } catch (error) {
+    if (error instanceof WebhookSignatureError) return context.text("bad signature", 400);
+    throw error;
+  }
+});
+
+app.post("/checkout", async (context) => {
+  const body = await context.req.json();
+  const payment = await kassa.createPayment({
+    idempotencyKey: `order_${body.orderId}`,
+    gateway: body.gateway,
+    money: body.money,
+    customer: { email: body.email },
+    callbackUrl: "https://shop.example.com/paid",
+  });
+
+  return context.json({ url: payment.checkout.url });
+});
+
+export default app;
+```
+
+## Bun and Deno servers
+
+`Bun.serve` and `Deno.serve` give you a `Request` and expect a `Response`. Both expose
+`request.text()` and `request.headers`, so the Next.js handler in this guide works with very little
+change.
+
+## Cloudflare Workers
+
+Workers have `fetch` and Web Crypto, so the adapters run unchanged. Two notes:
+
+- Use a secret store, not plain environment variables, for gateway keys.
+- `crypto.randomUUID` exists in Workers. If you replace `generateReference`, keep it available.
+
+## Edge functions
+
+Vercel and Netlify edge functions run on Web APIs. The webhook handler and the checkout endpoint are
+the same code. Check the function's maximum duration against the adapter's `timeoutMs`, which
+defaults to 10 seconds.
+
+## One route per gateway
+
+If you prefer a route per gateway, call `handleWebhook` with the fixed ID:
+
+```ts
+app.post("/webhooks/paystack", (request, response) => handle("paystack", request, response));
+app.post("/webhooks/stripe", (request, response) => handle("stripe", request, response));
+```
+
+The gateway ID is the one in `listGateways`, and it must match the adapter you registered.

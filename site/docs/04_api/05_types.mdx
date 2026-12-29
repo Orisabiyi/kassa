@@ -1,0 +1,179 @@
+---
+title: Types
+description: The public types in @kassajs/core and what each field means.
+---
+
+These types come from `src/types.ts` and `src/idempotency.ts`. They are exported from the package
+root.
+
+## Money and currency
+
+```ts
+type Currency =
+  | "NGN" | "GHS" | "ZAR" | "KES"
+  | "USD" | "EUR" | "GBP"
+  | (string & {});
+
+interface Money {
+  amount: number;   // integer, minor unit
+  currency: Currency;
+}
+```
+
+`(string & {})` keeps autocomplete for the common codes without limiting you to them. The adapter
+still has to support the currency.
+
+## PaymentMethod
+
+```ts
+type PaymentMethod =
+  | "card"
+  | "bank_transfer"
+  | "bank_account"
+  | "ussd"
+  | "mobile_money"
+  | "qr"
+  | (string & {});
+```
+
+An adapter may use other strings, for example Stripe's `"sepa_debit"` or Bachs's `"opay"`.
+
+## Customer and Checkout
+
+```ts
+interface Customer {
+  email: string;
+  name?: string;
+}
+
+interface Checkout {
+  type: "redirect";
+  url: string;
+}
+```
+
+`Checkout.type` is a single value today. It stays a field so a future popup or embedded flow can be
+added without a breaking change.
+
+## Payment and events
+
+```ts
+type PaymentStatus = "pending" | "succeeded" | "failed";
+
+type Headers = Record<string, string | string[] | undefined>;
+
+interface VerifyResult {
+  gateway: string;
+  reference: string;
+  status: PaymentStatus;
+  money?: Money;
+  raw: unknown;
+}
+
+interface WebhookEvent {
+  id?: string;
+  gateway: string;
+  type: "payment.succeeded" | "payment.failed" | "unknown";
+  reference?: string;
+  money?: Money;
+  raw: unknown;
+}
+```
+
+## Listing
+
+```ts
+interface GatewayInfo {
+  id: string;
+  displayName: string;
+  supportedCurrencies: string[];
+  paymentMethods: PaymentMethod[];
+}
+
+interface PaymentMethodOption {
+  method: PaymentMethod;
+  gateways: string[];
+}
+```
+
+## createPayment
+
+```ts
+interface CreatePaymentInput {
+  idempotencyKey: string;
+  gateway: string;
+  paymentMethod?: PaymentMethod;
+  money: Money;
+  customer: Customer;
+  callbackUrl?: string;
+  cancelUrl?: string;
+  description?: string;
+  metadata?: Record<string, string>;
+}
+
+interface CreatePaymentResult {
+  gateway: string;
+  reference: string;
+  checkout: Checkout;
+}
+```
+
+`callbackUrl` is optional in the type because some gateways do not need it. Stripe does, and its
+adapter throws `ValidationError` without it.
+
+## Adapter-side types
+
+```ts
+interface InitializeRequest {
+  reference: string;          // Kassa's reference for this payment
+  idempotencyKey: string;
+  money: Money;
+  customer: Customer;
+  callbackUrl?: string;
+  cancelUrl?: string;
+  description?: string;
+  metadata?: Record<string, string>;
+  paymentMethod?: PaymentMethod;
+}
+
+interface InitializeResponse {
+  reference: string;          // the reference to verify with
+  checkout: Checkout;
+  raw: unknown;
+}
+
+interface Gateway {
+  readonly id: string;
+  readonly displayName: string;
+  readonly supportedCurrencies: readonly string[];
+  readonly paymentMethods: readonly PaymentMethod[];
+  initialize(request: InitializeRequest): Promise<InitializeResponse>;
+  verify(reference: string): Promise<VerifyResult>;
+  parseWebhook(rawBody: string, headers: Headers): Promise<WebhookEvent>;
+}
+```
+
+See [Adapter interface](/docs/api/adapter-interface) for what each method must do.
+
+## Options and stores
+
+```ts
+interface KassaOptions {
+  gateways: Gateway[];
+  idempotencyStore?: IdempotencyStore;
+  generateReference?: () => string;
+}
+
+interface StoredPayment {
+  fingerprint: string;
+  result: CreatePaymentResult;
+}
+
+interface IdempotencyStore {
+  get(key: string): Promise<StoredPayment | undefined>;
+  set(key: string, value: StoredPayment): Promise<void>;
+}
+```
+
+The gateway option types are `PaystackOptions`, `StripeOptions` and `BachsOptions`. Each gateway
+page lists their fields.

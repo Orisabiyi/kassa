@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-ssr/
+docs/06_contributing.mdx
+public/md/
+public/llms.txt
+public/search-index.json
+src/generated/

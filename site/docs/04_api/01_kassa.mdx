@@ -1,0 +1,98 @@
+---
+title: Kassa
+description: The Kassa class, its options, and the two listing methods.
+---
+
+```ts
+import { Kassa } from "@kassajs/core";
+
+const kassa = new Kassa({ gateways: [...] });
+```
+
+## Constructor
+
+```ts
+new Kassa(options: KassaOptions)
+```
+
+### KassaOptions
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `gateways` | `Gateway[]` | Yes | The adapters you accept payments on, in display order. |
+| `idempotencyStore` | `IdempotencyStore` | No | Where results are stored. Defaults to `new MemoryIdempotencyStore()`. |
+| `generateReference` | `() => string` | No | Creates the reference sent to the gateway. Defaults to `ks-` plus 20 random hex characters. |
+
+The constructor throws `ValidationError` when `gateways` is empty, or when two gateways share the
+same `id`. Adapters check their own keys and options in their constructors.
+
+```ts
+const kassa = new Kassa({
+  gateways: [
+    new PaystackGateway({ secretKey: process.env.PAYSTACK_SECRET_KEY! }),
+    new StripeGateway({
+      secretKey: process.env.STRIPE_SECRET_KEY!,
+      webhookSecret: process.env.STRIPE_WEBHOOK_SECRET!,
+    }),
+  ],
+  idempotencyStore: new MemoryIdempotencyStore(60 * 60 * 1000),
+  generateReference: () => `shop-${crypto.randomUUID()}`,
+});
+```
+
+<Callout type="note" title="One instance per process">
+Create the `Kassa` instance once and reuse it. It holds the in-memory store and the map of
+in-flight idempotent calls. Creating a new instance per request throws away both.
+</Callout>
+
+## listGateways
+
+```ts
+listGateways(options?: { currency?: string; paymentMethod?: PaymentMethod }): GatewayInfo[]
+```
+
+Returns your registered gateways in registration order. Filters by currency and payment method when
+given.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | `string` | The gateway ID, e.g. `"paystack"`. |
+| `displayName` | `string` | What customers see. Set it on the adapter. |
+| `supportedCurrencies` | `string[]` | Upper-case ISO codes this gateway can charge. |
+| `paymentMethods` | `PaymentMethod[]` | Methods you enabled on the adapter. |
+
+```ts
+kassa.listGateways({ currency: "usd" });
+// The currency is upper-cased for you.
+```
+
+`displayName` and the method list are copied, so changing the returned array does not change the
+gateway.
+
+## listPaymentMethods
+
+```ts
+listPaymentMethods(options?: { currency?: string }): PaymentMethodOption[]
+```
+
+Groups the filtered gateways by method, in the order methods are first seen.
+
+```ts
+kassa.listPaymentMethods({ currency: "NGN" });
+// [
+//   { method: "card", gateways: ["paystack"] },
+//   { method: "bank_transfer", gateways: ["paystack"] },
+//   { method: "bank_account", gateways: ["paystack"] },
+//   { method: "ussd", gateways: ["paystack"] },
+//   { method: "mobile_money", gateways: ["paystack"] },
+//   { method: "qr", gateways: ["paystack"] },
+// ]
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `method` | `PaymentMethod` | The way to pay. |
+| `gateways` | `string[]` | IDs that offer it, in registration order. |
+
+Both listing methods are synchronous and never call the network. They read what the adapters
+declared.

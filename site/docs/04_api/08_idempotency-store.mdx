@@ -1,0 +1,79 @@
+---
+title: Idempotency store
+description: The store interface, the stored value, and the built-in memory store.
+---
+
+Kassa remembers each successful checkout by idempotency key. The store decides where.
+
+## IdempotencyStore
+
+```ts
+interface IdempotencyStore {
+  get(key: string): Promise<StoredPayment | undefined>;
+  set(key: string, value: StoredPayment): Promise<void>;
+}
+```
+
+`createPayment` calls `get` before the gateway call and `set` after a successful one. A rejected
+call is never stored.
+
+The store must be durable enough for your deployment:
+
+- One process: the memory store is enough.
+- Several instances: Redis, Postgres or another shared store.
+- Serverless: a shared store, because instances start and stop.
+
+## StoredPayment
+
+```ts
+interface StoredPayment {
+  fingerprint: string;        // SHA-256 of the request, in hex
+  result: CreatePaymentResult;
+}
+```
+
+Store the whole object. Kassa compares `fingerprint` on a repeat call and throws `ValidationError`
+when the details changed.
+
+## MemoryIdempotencyStore
+
+```ts
+new MemoryIdempotencyStore(ttlMs?, now?)
+```
+
+| Argument | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `ttlMs` | `number` | 24 hours | How long a result stays in memory. |
+| `now` | `() => number` | `Date.now` | Clock, injectable for tests. |
+
+```ts
+import { Kassa, MemoryIdempotencyStore } from "@kassajs/core";
+
+const kassa = new Kassa({
+  gateways: [...],
+  idempotencyStore: new MemoryIdempotencyStore(60 * 60 * 1000, () => Date.now()),
+});
+```
+
+The store drops expired entries when it writes a new one, so keys that are never read again do not
+pile up. It is not shared between processes.
+
+## Writing your own
+
+```ts
+class MyStore implements IdempotencyStore {
+  async get(key: string) { /* return the stored value or undefined */ }
+  async set(key: string, value: StoredPayment) { /* write with a TTL */ }
+}
+```
+
+Rules:
+
+- Key the entry by the raw `idempotencyKey`. Add a namespace of your own if the storage is shared.
+- Expire entries. A customer who returns after the TTL can create a second checkout.
+- Keep `fingerprint` and `result` unchanged. They are plain JSON.
+- Do not throw on a missing key. Return `undefined`.
+- Make `set` complete before it resolves, so a retry sees the value.
+
+A full Redis and Postgres example is in
+[Store idempotency in Redis](/docs/guides/custom-idempotency-store).

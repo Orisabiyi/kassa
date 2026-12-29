@@ -1,0 +1,111 @@
+---
+title: Store idempotency in Redis
+description: Share checkout results across server instances with a small store implementation.
+---
+
+The in-memory store only protects one process. When you run more than one instance, back the
+idempotency store with Redis or a database.
+
+The store interface has two methods:
+
+```ts
+interface IdempotencyStore {
+  get(key: string): Promise<StoredPayment | undefined>;
+  set(key: string, value: StoredPayment): Promise<void>;
+}
+
+interface StoredPayment {
+  fingerprint: string;
+  result: CreatePaymentResult;
+}
+```
+
+`StoredPayment` is plain JSON. Store it as a value, set a TTL, and do not change the shape.
+
+## A Redis store
+
+This example uses `node-redis` (`createClient` from `redis`). Any client works.
+
+```ts title="lib/redis-store.ts"
+import type { IdempotencyStore, StoredPayment } from "@kassajs/core";
+import { createClient } from "redis";
+
+const redis = createClient({ url: process.env.REDIS_URL });
+await redis.connect();
+
+export class RedisIdempotencyStore implements IdempotencyStore {
+  constructor(private readonly ttlSeconds = 24 * 60 * 60) {}
+
+  async get(key: string): Promise<StoredPayment | undefined> {
+    const value = await redis.get(`kassa:idempotency:${key}`);
+    return value ? (JSON.parse(value) as StoredPayment) : undefined;
+  }
+
+  async set(key: string, value: StoredPayment): Promise<void> {
+    await redis.set(`kassa:idempotency:${key}`, JSON.stringify(value), {
+      EX: this.ttlSeconds,
+      NX: false,
+    });
+  }
+}
+```
+
+```ts
+const kassa = new Kassa({
+  gateways: [...],
+  idempotencyStore: new RedisIdempotencyStore(),
+});
+```
+
+Use a TTL that is longer than your slowest customer. A customer who returns after the entry expires
+can create a second checkout with the same key. 24 hours is the default in the memory store.
+
+## A Postgres store
+
+```sql
+create table kassa_idempotency (
+  key text primary key,
+  fingerprint text not null,
+  result jsonb not null,
+  expires_at timestamptz not null
+);
+```
+
+```ts
+export class PostgresIdempotencyStore implements IdempotencyStore {
+  constructor(private readonly sql: Sql) {}
+
+  async get(key: string) {
+    const [row] = await this.sql`
+      select fingerprint, result from kassa_idempotency
+      where key = ${key} and expires_at > now()
+    `;
+    return row as StoredPayment | undefined;
+  }
+
+  async set(key: string, value: StoredPayment) {
+    await this.sql`
+      insert into kassa_idempotency (key, fingerprint, result, expires_at)
+      values (${key}, ${value.fingerprint}, ${JSON.stringify(value.result)}, now() + interval '24 hours')
+      on conflict (key) do update
+        set fingerprint = excluded.fingerprint,
+            result = excluded.result,
+            expires_at = excluded.expires_at
+    `;
+  }
+}
+```
+
+## Pointers
+
+- Keep keys namespaced, for example `kassa:idempotency:order_1041`.
+- Store the full `StoredPayment`, including `fingerprint`. Kassa needs it to reject a reused key.
+- Do not store failures. Kassa only writes a result after a checkout is created.
+- Add a per-key lock if two instances can create the same checkout at the same time. See
+  [Idempotency](/docs/guides/idempotency#across-instances).
+- The store must be reachable from every instance that serves checkout traffic.
+
+<Callout type="note" title="The store is not a gateway retry log">
+Kassa calls `get` and `set` around `createPayment`. It does not call the store for
+`verifyPayment` or `handleWebhook`, so a slow store does not slow down your webhook route.
+</Callout>

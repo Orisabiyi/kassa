@@ -1,0 +1,91 @@
+---
+title: References and status
+description: Store the gateway and the reference with every order, and read payment status the same way on every gateway.
+---
+
+`createPayment` returns three things:
+
+```ts
+{
+  gateway: "paystack",     // which adapter made the checkout
+  reference: "ks-9f2c...", // the gateway's ID for this payment
+  checkout: { type: "redirect", url: "https://checkout.paystack.com/..." },
+}
+```
+
+Store `gateway` and `reference` with the order. `verifyPayment` and the webhook both need them.
+
+## What the reference is
+
+| Gateway | Reference is |
+| --- | --- |
+| Paystack | Kassa's generated reference, or Paystack's value from the response |
+| Stripe | The Checkout Session ID, e.g. `cs_test_...` |
+| Bachs | The checkout ID |
+
+Kassa generates a reference for each call with `crypto.randomUUID`, shortened to
+`ks-` plus 20 characters. You can supply your own generator:
+
+```ts
+const kassa = new Kassa({
+  gateways: [...],
+  generateReference: () => `shop-${crypto.randomUUID()}`,
+});
+```
+
+<Callout type="warning">
+The generator must return only letters, digits and `-`. Stripe and Paystack use the reference in
+their own APIs and URLs, so other characters can break a checkout.
+</Callout>
+
+The reference is not the idempotency key. The key decides whether Kassa reuses a checkout. The
+reference identifies the payment at the gateway.
+
+## Status values
+
+Every `verifyPayment` call and every webhook event uses one of three statuses:
+
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| `succeeded` | The money was collected. | Fulfil the order, once. |
+| `pending` | The customer may still pay. Delayed methods stay here. | Wait for the webhook, then check again. |
+| `failed` | The payment did not happen. | Let the customer try another checkout. |
+
+Each adapter maps its own values. A few examples:
+
+| Gateway value | Kassa status |
+| --- | --- |
+| Paystack `success` | `succeeded` |
+| Paystack `failed`, `reversed` | `failed` |
+| Paystack `abandoned`, `ongoing`, `pending`, `processing`, `queued` | `pending` |
+| Stripe `payment_status: "paid"` | `succeeded` |
+| Stripe session `expired` | `failed` |
+| Stripe session `open`, or `complete` with `unpaid` | `pending` |
+| Bachs charge `succeeded`, `accepted`, `overpaid`, `partially_refunded` | `succeeded` |
+| Bachs session `expired` or `cancelled` | `failed` |
+| Bachs open session, processing charge, or failed attempt | `pending` |
+
+The gateway pages document the full mapping.
+
+## Store the status, not the raw event
+
+The raw gateway payload is on `result.raw` for logging. Do not build your order logic on it. Read
+`status`, `money`, `gateway` and `reference`, and keep the raw payload only for debugging.
+
+## A safe order record
+
+```ts
+type Order = {
+  id: string;
+  money: Money;
+  status: PaymentStatus;
+  gateway?: string;
+  reference?: string;
+  paidAt?: string;
+};
+```
+
+- Set `gateway` and `reference` right after `createPayment`.
+- Move `status` to `succeeded` only after a webhook or verify says so.
+- Record the webhook event ID that changed the order, so a redelivery changes nothing.
+- Never mark an order paid from the redirect alone. The customer can edit the callback URL.

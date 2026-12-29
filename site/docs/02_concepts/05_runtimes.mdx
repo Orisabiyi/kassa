@@ -1,0 +1,65 @@
+---
+title: Runtimes
+description: Run Kassa on Node, Bun, Deno, Cloudflare Workers and edge functions. Never in a browser.
+---
+
+Kassa uses only `fetch` and Web Crypto. It has no runtime dependencies and no Node-only APIs.
+The test suite fails if `src/` imports a Node built-in.
+
+## Supported runtimes
+
+| Runtime | Notes |
+| --- | --- |
+| Node.js 20+ | Global `fetch` and `crypto.subtle` are available. |
+| Bun | Native `fetch` and Web Crypto. |
+| Deno 2 | Native `fetch` and Web Crypto. |
+| Cloudflare Workers | Global `fetch` and `crypto.subtle`. |
+| Vercel and Netlify edge functions | Web standard APIs only. |
+| Other edge runtimes | Any runtime with `fetch`, `crypto.subtle` and `crypto.randomUUID`. |
+
+```ts title="Bun"
+bun run server.ts
+```
+
+```ts title="Deno"
+deno run --allow-net --allow-env server.ts
+```
+
+## Server only
+
+The gateways sign requests with your secret keys. Kassa must run where those keys are safe:
+
+- yes: an API route, a server action, a queue worker, a serverless function
+- no: a React or React Native app, a static site, a browser extension
+
+If a key ever reaches a browser, rotate it at the gateway.
+
+## Frameworks
+
+Kassa has no framework adapter. It takes plain strings and returns plain objects, so it works with
+Next.js route handlers, Express, Fastify, Hono, NestJS and anything else that runs JavaScript on the
+server. See [Frameworks](/docs/guides/frameworks) for working examples.
+
+## Test hooks on adapters
+
+Each adapter takes `fetch`, `baseUrl`, `timeoutMs` and, where it checks timestamps, `now`:
+
+```ts
+const gateway = new PaystackGateway({
+  secretKey: "sk_test_secret",
+  baseUrl: "https://api.paystack.co",
+  timeoutMs: 10_000,
+  fetch: (input, init) => fetch(input, init), // a proxy, a cache or a test double
+});
+```
+
+Use these to point at a sandbox proxy, to shorten a timeout, or to test your own error handling
+without the network.
+
+## Timeouts and retries
+
+The default timeout is 10 seconds. A network error, a timeout, HTTP 5xx or HTTP 429 raises a
+`GatewayError` with `retryable: true`. Other 4xx responses are `retryable: false`.
+
+Kassa does not retry by itself. Retry in your code with the same idempotency key, or ask the
+customer to try again. See [Errors](/docs/guides/errors).

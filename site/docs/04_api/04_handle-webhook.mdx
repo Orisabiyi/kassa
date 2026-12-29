@@ -1,0 +1,87 @@
+---
+title: handleWebhook
+description: Verify a webhook signature and get a normalised payment event.
+---
+
+```ts
+handleWebhook(
+  gatewayId: string,
+  rawBody: string | Uint8Array,
+  headers: Headers,
+): Promise<WebhookEvent>
+```
+
+Checks the signature over the raw body, then maps the gateway's payload to one event shape.
+
+## Arguments
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `gatewayId` | `string` | Yes | The route's gateway, e.g. `"stripe"`. Must be registered. |
+| `rawBody` | `string \| Uint8Array` | Yes | The body exactly as received. |
+| `headers` | `Headers` | Yes | Request headers. Keys are matched case-insensitively. |
+
+```ts
+const event = await kassa.handleWebhook(
+  "stripe",
+  await request.text(),
+  Object.fromEntries(request.headers),
+);
+```
+
+A `Uint8Array` body is decoded as UTF-8. A parsed object is not accepted: re-serialising JSON
+changes the bytes and breaks the signature.
+
+## Event
+
+```ts
+interface WebhookEvent {
+  id?: string;
+  gateway: string;
+  type: "payment.succeeded" | "payment.failed" | "unknown";
+  reference?: string;
+  money?: Money;
+  raw: unknown;
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Identifies the event for deduplication. `undefined` when the gateway gives nothing unique. |
+| `gateway` | The adapter that parsed it. |
+| `type` | The normalised result. `unknown` means ignore it and return 2xx. |
+| `reference` | Match it to the order's `reference`. |
+| `money` | The amount the event reports, when present. |
+| `raw` | The gateway's event payload. |
+
+## Errors
+
+| Error | Cause |
+| --- | --- |
+| `ValidationError` | `gatewayId` is not registered. |
+| `WebhookSignatureError` | The signature header is missing, the signature is wrong, or the timestamp is stale. |
+| `SyntaxError` | The body is not JSON. It is returned only after the signature passes. |
+
+Return HTTP 400 for `WebhookSignatureError`. Return 2xx for `unknown` events, or the gateway will
+resend them forever.
+
+## Signatures per gateway
+
+| Gateway | Header | Signed input | Secret | Window |
+| --- | --- | --- | --- | --- |
+| Paystack | `x-paystack-signature` | Raw body, HMAC-SHA512 | Your secret key | None |
+| Stripe | `Stripe-Signature` (`t=...,v1=...`) | `{t}.{raw body}`, HMAC-SHA256 | Endpoint signing secret | 300s |
+| Bachs | `X-Bachs-Signature-V2` (preferred) or `X-Bachs-Signature` + `X-Bachs-Timestamp` | `{timestamp}.{raw body}`, HMAC-SHA256 | Endpoint signing secret | 300s |
+
+Every check is constant time. Stripe and Bachs also reject a timestamp outside
+`webhookToleranceSeconds`, which defaults to 300.
+
+## Deduplication
+
+The same event can arrive more than once. Store `event.id` when it exists, and skip repeats:
+
+```ts
+if (event.id && (await alreadyHandled(event.id))) return new Response("ok");
+```
+
+Paystack sends no event ID, so its adapter builds one from the event name and the transaction ID.

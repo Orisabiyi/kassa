@@ -1,0 +1,96 @@
+---
+title: createPayment
+description: Create a hosted checkout on the gateway the customer chose.
+---
+
+```ts
+createPayment(input: CreatePaymentInput): Promise<CreatePaymentResult>
+```
+
+Validates the input, checks the gateway and its currency, then asks the adapter to create a hosted
+checkout. The same idempotency key returns the stored result without another gateway call.
+
+## Input
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `idempotencyKey` | `string` | Yes | Stable key for this payment attempt. Derive it from the order ID. |
+| `gateway` | `string` | Yes | ID of the gateway the customer chose. |
+| `money` | `Money` | Yes | Integer amount in minor units plus a 3-letter currency. |
+| `customer` | `Customer` | Yes | At least `{ email }`. `name` is optional. |
+| `paymentMethod` | `PaymentMethod` | No | Open the checkout on this method only. Must be one the gateway offers. |
+| `callbackUrl` | `string` | No | Where the gateway sends the customer after paying. Required by Stripe. |
+| `cancelUrl` | `string` | No | Where the customer goes if they cancel. |
+| `description` | `string` | No | What the customer is paying for, when the checkout shows it. |
+| `metadata` | `Record<string, string>` | No | Your own key/value data. Must be strings. |
+
+```ts
+const payment = await kassa.createPayment({
+  idempotencyKey: `order_${order.id}`,
+  gateway: "stripe",
+  paymentMethod: "card",
+  money: { amount: 2500, currency: "USD" },
+  customer: { email: "ada@example.com", name: "Ada" },
+  callbackUrl: "https://shop.example.com/paid?session_id={CHECKOUT_SESSION_ID}",
+  cancelUrl: "https://shop.example.com/cart",
+  description: "Order #1041",
+  metadata: { orderId: "1041" },
+});
+```
+
+## Result
+
+```ts
+interface CreatePaymentResult {
+  gateway: string;                 // the adapter that created the checkout
+  reference: string;               // use it to verify the payment
+  checkout: { type: "redirect"; url: string };
+}
+```
+
+`checkout.type` is always `"redirect"`. Send the browser to `checkout.url`.
+
+## Validation order
+
+1. `idempotencyKey` is present and not blank.
+2. `gateway` is present and registered.
+3. `money.amount` is a positive safe integer.
+4. `money.currency` is three letters. It is upper-cased.
+5. `customer.email` contains `@`.
+6. The gateway supports the currency.
+7. The gateway offers `paymentMethod`, if given.
+8. The idempotency key is either new, or matches the same fingerprint.
+
+Steps 1 to 7 throw `ValidationError`. A reused key with a different fingerprint also throws
+`ValidationError`, with no gateway call.
+
+## Errors
+
+| Error | Cause |
+| --- | --- |
+| `ValidationError` | Bad input, unknown gateway, unsupported currency or method, reused key. |
+| `GatewayError` | The gateway rejected the call or did not answer. Check `retryable`. |
+| `AmountMismatchError` | Never thrown by `createPayment`. |
+
+Stripe throws `ValidationError` when `callbackUrl` is missing, because Stripe Checkout needs a
+success URL.
+
+## Idempotency details
+
+- The fingerprint covers gateway, amount, currency, email, callback URL, cancel URL, description,
+  sorted metadata and payment method.
+- A successful result is written to the store before the promise resolves.
+- A failed call is not stored, so the same key can be retried.
+- Concurrent calls with the same key in one process share one gateway request.
+
+Read [Idempotency](/docs/guides/idempotency) for the store and multi-instance rules.
+
+## Gateway call
+
+| Gateway | What the adapter sends |
+| --- | --- |
+| Paystack | `POST /transaction/initialize` with amount, currency, reference, email, metadata and optional `channels` |
+| Stripe | `POST /v1/checkout/sessions` with one line item, `success_url`, optional `cancel_url`, optional `payment_method_types` |
+| Bachs | `POST /v1/checkout-sessions` with pricing in major units, customer, optional URLs and optional corridor |
+
+Each adapter page has the exact body and defaults.

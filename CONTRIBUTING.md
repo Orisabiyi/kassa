@@ -24,6 +24,15 @@ pnpm typecheck
 pnpm build
 ```
 
+The documentation site in `site/` has its own package and its own lockfile, so it never changes the
+SDK build:
+
+```bash
+pnpm --dir site install   # first time only
+pnpm --dir site dev       # preview the docs on http://localhost:5173/kassa/
+pnpm --dir site build     # static site in site/dist
+```
+
 ## Adding a gateway
 
 An adapter is one class that implements the `Gateway` interface in
@@ -94,11 +103,90 @@ with secrets and personal data removed.
 
 - Export the class and its options type from [`src/index.ts`](src/index.ts).
 - Add a row to the gateway table in [`README.md`](README.md).
+- Add a page at `site/docs/05_gateways/<id>.mdx`, following the other gateway pages, and a row in
+  `site/docs/05_gateways/index.mdx`. Include the options, the method mapping, the status mapping
+  and the webhook events to enable.
+- Add the webhook events to the table in `site/docs/05_gateways/index.mdx`.
 
 ### 4. Open a pull request
 
 Say which API version you wrote against and whether you tested it against a real sandbox
-account. CI runs the typecheck, every test and the build on Node 20, 22 and 24.
+account. CI runs the typecheck, every test and the build on Node 20, 22 and 24. The pull request
+template has the full checklist, including the docs page.
+
+## Writing documentation
+
+The documentation site is a React app in [`site/`](site). It has its own package, so Node and
+pnpm versions for the SDK do not affect it.
+
+### Where the pages live
+
+All pages are markdown or MDX in `site/docs/`, in the folder order they appear in the sidebar:
+
+```text
+site/docs/
+  01_get-started.mdx
+  02_concepts/
+    money.mdx
+  03_guides/
+    webhooks.mdx
+  04_api/
+    kassa.mdx
+  05_gateways/
+    index.mdx
+    paystack.mdx
+```
+
+- A numeric prefix on a folder or file sets its order. The prefix is removed from the URL, so
+  `01_get-started.mdx` is `/docs/get-started`.
+- Every page needs frontmatter with a `title`. The title is the sidebar label and the page heading.
+  `description` is the line under the heading, the search text and the page meta description.
+- A folder uses its `index.mdx` as the section overview. Without one, the folder name becomes the
+  section label.
+- The gateways folder is an accordion in the sidebar. Its `index.mdx` sets `accordion: true` and
+  `open: true`, so it starts open.
+
+```mdx
+---
+title: Verify a payment
+description: Check the amount and status with the gateway before you fulfil an order.
+---
+```
+
+### Writing the page
+
+- Write about the code, not from memory. Read `src/` before you describe a method, a default or an
+  error.
+- Link other docs pages with absolute site paths, e.g. `[Webhooks](/docs/guides/webhooks)`. The site
+  adds the Pages base path for you.
+- Use the `<Callout>` component for one important warning or tip. It takes `type` (`note`, `tip` or
+  `warning`), an optional `title`, and children.
+- Use `ts` on code fences. Code is highlighted at build time and gets a copy button.
+- Do not use tabs. The docs have one sidebar and one line of content.
+- Leave out a top-level `#` heading. The frontmatter title renders it.
+
+```mdx
+<Callout type="warning" title="Always pass the raw body">
+A parsed and re-serialized body breaks the signature check.
+</Callout>
+```
+
+### What the build generates
+
+`pnpm --dir site build` generates these from the pages, so you never write them by hand:
+
+- a plain `.md` copy of each page, behind the "Copy as markdown" button
+- `llms.txt`, an index for AI tools
+- a search index
+- one prerendered HTML file per route, plus `404.html`
+
+The Contributing page in the docs is generated from this file. Edit `CONTRIBUTING.md`, not the docs
+page.
+
+### Check your change
+
+Run `pnpm --dir site typecheck` and `pnpm --dir site build`. The docs workflow runs the same build
+on every pull request that touches `site/`, and deploys on `main`.
 
 ## Other changes
 

@@ -1,0 +1,101 @@
+---
+title: Verify a payment
+description: Check the amount and status with the gateway before you fulfil an order.
+---
+
+A redirect proves that the browser came back. It does not prove that the money arrived. Verify the
+payment with the gateway, and treat the webhook as the source of truth.
+
+## Verify when the customer returns
+
+```ts title="app/api/paid/route.ts"
+import { NextResponse } from "next/server";
+import { AmountMismatchError } from "@kassajs/core";
+import { kassa } from "@/lib/kassa";
+
+export async function POST(request: Request) {
+  const { orderId } = await request.json();
+  const order = await getOrder(orderId);
+
+  if (!order.gateway || !order.reference) {
+    return NextResponse.json({ error: "No checkout for this order." }, { status: 400 });
+  }
+
+  try {
+    const result = await kassa.verifyPayment(order.gateway, order.reference, {
+      expected: order.money,
+    });
+
+    if (result.status === "succeeded") {
+      await markOrderPaid(order.id, result.money);
+      return NextResponse.json({ status: "paid" });
+    }
+
+    return NextResponse.json({ status: result.status });
+  } catch (error) {
+    if (error instanceof AmountMismatchError) {
+      // Do not fulfil. Log both amounts and look at the payment in the gateway dashboard.
+      await flagForReview(order.id, error.expected, error.actual);
+      return NextResponse.json({ status: "review" }, { status: 409 });
+    }
+
+    throw error;
+  }
+}
+```
+
+## The result
+
+```ts
+{
+  gateway: "stripe",
+  reference: "cs_test_a1...",
+  status: "succeeded",                    // "pending" | "succeeded" | "failed"
+  money: { amount: 2500, currency: "USD" },
+  raw: { /* the gateway's response */ },
+}
+```
+
+`money` can be `undefined` when the gateway does not report the amount. `expected` only raises a
+mismatch for a `succeeded` payment with a different amount or currency.
+
+## Verify twice, fulfil once
+
+A customer can open the paid page twice. A webhook can arrive before or after the redirect. Make
+fulfilment safe to repeat:
+
+```ts
+async function fulfilOnce(orderId: string, money: Money) {
+  const claimed = await db.orders.updateMany({
+    where: { id: orderId, status: "pending" },
+    data: { status: "paid", paidAt: new Date(), paidAmount: money.amount },
+  });
+
+  if (claimed.count === 0) return; // already fulfilled
+  await sendReceipt(orderId);
+}
+```
+
+The order status is the lock. Only the transition from `pending` to `paid` sends the receipt.
+
+## When the status is pending
+
+Delayed methods, such as some bank debits, finish after the customer leaves the checkout. Do not
+mark the order failed. Wait for the webhook:
+
+- Stripe sends `checkout.session.async_payment_succeeded` or
+  `checkout.session.async_payment_failed`.
+- Bachs sends `collection.succeeded` when the charge clears.
+
+Poll `verifyPayment` only as a backup, for example from a scheduled job that checks orders older
+than a few minutes.
+
+## Amount checks are not optional for money-in
+
+If you only check `status`, a bug or a tampered checkout can mark a ₦500 order paid by a ₦50
+payment. Always pass `expected: order.money`.
+
+<Callout type="tip" title="Log the raw payload once">
+`result.raw` holds the gateway's full response. Store it with the order on the first successful
+verify, then use it when you need to explain a payment to support.
+</Callout>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kassa: one checkout API for every payment market</title>
+    <meta
+      name="description"
+      content="Kassa is one open TypeScript API for payment gateways in every market. List how customers can pay, open the hosted checkout, and confirm payments safely."
+    />
+    <meta name="theme-color" content="#fbfbfa" />
+    <meta property="og:title" content="Kassa: one checkout API for every payment market" />
+    <meta
+      property="og:description"
+      content="One open TypeScript API for payment gateways in every market. Runs on Node, Bun, Deno and edge runtimes."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml" />
+    <script>
+      // Set the theme before the first paint so the page does not flash.
+      (function () {
+        try {
+          var stored = localStorage.getItem("kassa-theme");
+          var system = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          document.documentElement.dataset.theme = stored || system;
+        } catch (error) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,75 @@
+---
+title: Money
+description: Amounts are integers in the currency's minor unit, plus an ISO 4217 code.
+---
+
+Kassa never uses decimals for money. Every amount is an integer in the currency's smallest unit,
+with an upper-case three-letter currency code.
+
+```ts
+{ amount: 500000, currency: "NGN" } // ₦5,000
+{ amount: 2500, currency: "USD" }   // $25.00
+{ amount: 999, currency: "EUR" }    // €9.99
+{ amount: 1250, currency: "GBP" }   // £12.50
+{ amount: 1500, currency: "JPY" }   // ¥1,500
+```
+
+## Minor units for common currencies
+
+| You charge | `amount` | Unit |
+| --- | --- | --- |
+| ₦5,000 | `500000` | kobo (1/100) |
+| $25.00 | `2500` | cents (1/100) |
+| €9.99 | `999` | cents (1/100) |
+| £12.50 | `1250` | pence (1/100) |
+| R250.00 | `25000` | cents (1/100) |
+| ¥1,500 | `1500` | yen (no minor unit) |
+| CFA 10,000 | `10000` | francs (no minor unit) |
+
+## Currencies without a minor unit
+
+Some currencies have no decimal part, for example JPY, KRW, XAF, XOF and UGX. For those, `amount`
+is already the whole unit. Adapters that need a different format convert it themselves. The Bachs
+adapter, for example, receives strings in major units and handles these currencies separately.
+
+<Callout type="warning" title="Do not multiply twice">
+If your database stores ₦5,000 as `5000`, multiply by 100 before you build the `Money` object.
+If it already stores kobo, pass it as is. Store the unit in your schema and be consistent.
+</Callout>
+
+## Validation
+
+`createPayment` checks the amount before it calls any gateway:
+
+- `amount` must be a positive safe integer. `25.5` and `"2500"` fail with `ValidationError`.
+- `currency` must be three letters. Kassa upper-cases it, so `"ngn"` becomes `"NGN"`.
+- The gateway must declare the currency in `supportedCurrencies`. Otherwise the call fails with
+  `ValidationError` before any network request.
+
+```ts
+await kassa.createPayment({
+  idempotencyKey: "order_1041",
+  gateway: "paystack",
+  money: { amount: 25.5, currency: "USD" }, // throws ValidationError
+  customer: { email: "ada@example.com" },
+});
+```
+
+## Amount checks on verify
+
+`verifyPayment` returns the amount the gateway says was paid. Pass `expected` to make a mismatch
+fatal:
+
+```ts
+await kassa.verifyPayment("stripe", reference, {
+  expected: { amount: 2500, currency: "USD" },
+});
+```
+
+A successful payment for another amount or currency throws `AmountMismatchError`. The error keeps
+`expected`, `actual`, `gateway` and `reference` so you can log the real numbers.
+
+<Callout type="note">
+`expected` only applies when the status is `succeeded`. A pending payment does not throw, because
+the amount is not final yet.
+</Callout>

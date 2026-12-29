@@ -1,0 +1,104 @@
+---
+title: Errors
+description: The error classes, their fields and the calls that throw them.
+---
+
+Every error extends `KassaError`, which extends `Error` and sets `name` to the class name.
+
+```ts
+class KassaError extends Error {}
+```
+
+## ValidationError
+
+```ts
+class ValidationError extends KassaError {}
+```
+
+Thrown before any gateway call, when the input or the request is invalid.
+
+- `createPayment`: missing key, unknown gateway, bad amount, bad currency, bad email, unsupported
+  currency or method, reused key with a different fingerprint.
+- `verifyPayment`: unknown gateway, empty reference.
+- `handleWebhook`: unknown gateway.
+- `new Kassa({ gateways: [] })`: no gateways.
+- A duplicate gateway ID.
+- Stripe without `callbackUrl`.
+- Bachs with a method that is not available for the payment's currency.
+
+```ts
+if (error instanceof ValidationError) {
+  return Response.json({ error: error.message }, { status: 400 });
+}
+```
+
+## GatewayError
+
+```ts
+class GatewayError extends KassaError {
+  readonly gateway: string;
+  readonly retryable: boolean;
+  readonly status?: number;
+}
+```
+
+Thrown when a gateway call fails, or returns a body the adapter cannot use.
+
+| Field | Meaning |
+| --- | --- |
+| `gateway` | The adapter that failed. |
+| `retryable` | `true` for network errors, timeouts, HTTP 5xx and 429. |
+| `status` | The HTTP status, when there was a response. |
+
+```ts
+if (error instanceof GatewayError && error.retryable) {
+  // Retry with the same idempotency key, or ask the customer to try again.
+}
+```
+
+An unexpected but successful response, such as a checkout with no URL, also becomes a
+`GatewayError` with `retryable: true`. It is not a `TypeError`.
+
+## AmountMismatchError
+
+```ts
+class AmountMismatchError extends KassaError {
+  readonly gateway: string;
+  readonly reference: string;
+  readonly expected: Money;
+  readonly actual: Money | undefined;
+}
+```
+
+Thrown by `verifyPayment` when a `succeeded` payment has a different amount or currency than
+`expected`. The message includes both amounts:
+
+```text
+stripe: payment cs_test_a1 was for 500 USD, expected 2500 USD.
+```
+
+## WebhookSignatureError
+
+```ts
+class WebhookSignatureError extends KassaError {
+  readonly gateway: string;
+}
+```
+
+Thrown by `handleWebhook` for a missing header, a wrong signature, a malformed signature header, or
+a timestamp outside the tolerance. Respond with HTTP 400.
+
+## Catching all of them
+
+```ts
+import { KassaError } from "@kassajs/core";
+
+try {
+  await kassa.verifyPayment(order.gateway, order.reference, { expected: order.money });
+} catch (error) {
+  if (error instanceof KassaError) logger.warn(error.name, { message: error.message });
+  throw error;
+}
+```
+
+The conformance suite also checks that no adapter puts a secret key into an error message.

@@ -1,0 +1,108 @@
+---
+title: Errors and retries
+description: Classify failures, retry only when it helps, and keep secrets out of logs.
+---
+
+Kassa throws typed errors. Catch the specific one you can handle, and let the rest reach your error
+tracker.
+
+## The error classes
+
+| Error | Meaning | What to do |
+| --- | --- | --- |
+| `ValidationError` | The call was invalid: bad amount, unknown gateway, reused key with new details, a method the gateway does not offer. | Fix the call. A retry cannot help. |
+| `GatewayError` | The gateway rejected the request or did not answer. Check `retryable`. | Retry if `retryable`, or offer another payment option. |
+| `AmountMismatchError` | A payment succeeded for a different amount or currency than `expected`. | Do not fulfil. Review the payment. |
+| `WebhookSignatureError` | A webhook signature was missing, invalid or stale. | Respond with HTTP 400. |
+
+All of them extend `KassaError`, which extends `Error` and sets `name` to the class name.
+
+## GatewayError
+
+```ts
+class GatewayError extends KassaError {
+  gateway: string;
+  retryable: boolean;
+  status?: number;
+}
+```
+
+`retryable` is `true` for network errors, timeouts, HTTP 5xx and HTTP 429. It is `false` for other
+4xx responses, which usually mean a bad key, a bad request or a resource that does not exist.
+
+```ts
+import { GatewayError } from "@kassajs/core";
+
+try {
+  const payment = await kassa.createPayment(input);
+  return { url: payment.checkout.url };
+} catch (error) {
+  if (error instanceof GatewayError && error.retryable) {
+    return { error: "Please try again in a moment.", retryable: true };
+  }
+
+  if (error instanceof GatewayError) {
+    logger.error("gateway rejected the request", {
+      gateway: error.gateway,
+      status: error.status,
+      message: error.message,
+    });
+    return { error: "This payment option is not available." };
+  }
+
+  throw error;
+}
+```
+
+## ValidationError
+
+Messages name the field and the fix:
+
+- `money.amount must be a positive whole number in minor units (e.g. kobo or cents), not a decimal.`
+- `money.currency must be a 3-letter ISO code, e.g. NGN.`
+- `customer.email must be a valid email address.`
+- `Unknown gateway "paypal".`
+- `Idempotency key "order_1041" was already used for a different payment. Use a new key.`
+
+A `ValidationError` from `createPayment` means no gateway call was made.
+
+## AmountMismatchError
+
+```ts
+class AmountMismatchError extends KassaError {
+  gateway: string;
+  reference: string;
+  expected: Money;
+  actual: Money | undefined;
+}
+```
+
+Log all four fields. A mismatch is rare and worth a human look: a wrong price, a currency mix-up or
+a tampered checkout.
+
+## WebhookSignatureError
+
+```ts
+class WebhookSignatureError extends KassaError {
+  gateway: string;
+}
+```
+
+Return HTTP 400 without retrying. Do not log the body at info level; it belongs to the customer.
+
+## Retry rules
+
+| Retry? | Case |
+| --- | --- |
+| Yes, same idempotency key | `GatewayError` with `retryable: true` |
+| Yes, after a change | `ValidationError` once the input is fixed |
+| No | `AmountMismatchError`, `WebhookSignatureError` |
+
+Use jittered backoff with a small number of attempts. Do not retry inside a request the customer is
+waiting on; ask them to press the button again, which is the same thing with better feedback.
+
+## Secrets in errors
+
+Adapters must never put a secret key in an error message, and the conformance suite checks it. Your
+own logging must not either. Log `error.gateway`, `error.status` and `error.message`. Do not dump
+the request headers or the whole `fetch` init object.

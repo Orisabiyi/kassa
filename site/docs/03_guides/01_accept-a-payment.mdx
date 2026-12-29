@@ -1,0 +1,142 @@
+---
+title: Accept a payment
+description: Build the payment options endpoint and the checkout endpoint, then redirect the customer.
+---
+
+This guide builds the server side of a checkout. The customer picks a payment method, your server
+creates the payment on that gateway, and the browser redirects to the hosted checkout.
+
+## 1. Return the ways to pay
+
+```ts title="app/api/payment-options/route.ts"
+import { NextResponse } from "next/server";
+import { kassa } from "@/lib/kassa";
+
+export async function GET(request: Request) {
+  const currency = new URL(request.url).searchParams.get("currency") ?? "NGN";
+
+  return NextResponse.json({
+    methods: kassa.listPaymentMethods({ currency }),
+    gateways: kassa.listGateways({ currency }),
+  });
+}
+```
+
+`methods` is what a customer understands: `card`, `bank_transfer`, `ussd`. `gateways` carries the
+display names and the methods each one offers.
+
+```json
+{
+  "methods": [
+    { "method": "card", "gateways": ["paystack"] },
+    { "method": "bank_transfer", "gateways": ["paystack"] },
+    { "method": "ussd", "gateways": ["paystack"] }
+  ]
+}
+```
+
+## 2. Create the payment
+
+The customer sends the gateway or the method they chose. Prefix the idempotency key with your
+order ID so a retry cannot create a second checkout.
+
+```ts title="app/api/checkout/route.ts"
+import { NextResponse } from "next/server";
+import { GatewayError, ValidationError } from "@kassajs/core";
+import { kassa } from "@/lib/kassa";
+
+export async function POST(request: Request) {
+  const body = await request.json();
+  const order = await getOrder(body.orderId);
+
+  if (order.status !== "pending") {
+    return NextResponse.json({ error: "Order is not open." }, { status: 409 });
+  }
+
+  try {
+    const payment = await kassa.createPayment({
+      idempotencyKey: `order_${order.id}`,
+      gateway: body.gateway,             // e.g. "paystack", from listGateways
+      paymentMethod: body.paymentMethod, // optional, from listPaymentMethods
+      money: order.money,
+      customer: { email: order.email, name: order.customerName },
+      callbackUrl: `https://shop.example.com/paid?order=${order.id}`,
+      cancelUrl: `https://shop.example.com/cart?order=${order.id}`,
+      description: `Order #${order.id}`,
+      metadata: { orderId: order.id },
+    });
+
+    await savePayment(order.id, {
+      gateway: payment.gateway,
+      reference: payment.reference,
+    });
+
+    return NextResponse.json({
+      url: payment.checkout.url,
+      gateway: payment.gateway,
+      reference: payment.reference,
+    });
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
+    if (error instanceof GatewayError) {
+      return NextResponse.json(
+        { error: "The payment provider did not respond.", retryable: error.retryable },
+        { status: 502 },
+      );
+    }
+
+    throw error;
+  }
+}
+```
+
+Only the chosen gateway is called. If it is down, the customer waits for a second, not for a
+chain of fallbacks.
+
+## 3. Redirect the customer
+
+```tsx title="components/PayButton.tsx"
+async function pay(gateway: string, paymentMethod: string) {
+  const response = await fetch("/api/checkout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ orderId: order.id, gateway, paymentMethod }),
+  });
+
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+
+  window.location.assign(result.url);
+}
+```
+
+The redirect goes to the gateway's hosted page. Do not build a card form. The customer enters card
+details on the gateway's domain, which keeps your servers out of PCI scope.
+
+## 4. Bring the customer back
+
+| Gateway | What arrives at `callbackUrl` |
+| --- | --- |
+| Paystack | The same URL, with `?reference=...&trxref=...` added |
+| Stripe | The URL you set, with `{CHECKOUT_SESSION_ID}` replaced |
+| Bachs | The `success_url` you set, unchanged |
+
+For Stripe, put the placeholder in the URL:
+
+```ts
+callbackUrl: "https://shop.example.com/paid?session_id={CHECKOUT_SESSION_ID}",
+```
+
+On the paid page, read the reference from your order, not from a query string the customer can
+edit. Then [verify the payment](/docs/guides/verify-a-payment).
+
+## Retries and double clicks
+
+- The same `idempotencyKey` returns the same checkout, even if the customer clicks twice.
+- Concurrent calls with the same key share one gateway request in the same process.
+- A failed call is not stored, so a retry with the same key is allowed.
+
+Read [Idempotency](/docs/guides/idempotency) before you run more than one server instance.
